@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="root_notification_checking">Checking Root service status</string>
+    <string name="root_notification_waiting">Root service is waiting for the network</string>
+    <string name="root_notification_unavailable">Root status is temporarily unavailable</string>
+    <string name="root_notification_doze">Root service is paused during device sleep</string>
+</resources>

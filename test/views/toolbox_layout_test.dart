@@ -11,7 +11,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-Future<void> _pump(WidgetTester tester, List<String> tiles) async {
+Future<void> _pump(
+  WidgetTester tester,
+  List<String> tiles, {
+  bool root = false,
+}) async {
   tester.view.physicalSize = const Size(400, 900);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -33,7 +37,10 @@ Future<void> _pump(WidgetTester tester, List<String> tiles) async {
   );
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [viewWidthProvider.overrideWithValue(400)],
+      overrides: [
+        viewWidthProvider.overrideWithValue(400),
+        androidRootSelectedProvider.overrideWithValue(root),
+      ],
       child: MaterialApp(
         localizationsDelegates: const [AppLocalizations.delegate],
         home: Builder(
@@ -134,5 +141,47 @@ void main() {
     await tester.pumpAndSettle();
     tester.takeException();
     expect(find.text(tip), findsNothing);
+  });
+
+  testWidgets('Root 模式仍可编辑、排序、调整尺寸、保存和重置工具布局', (tester) async {
+    await _pump(tester, ['dnsQuery:small', 'ipLookup:small'], root: true);
+    expect(orderedToolboxEntries(const []).length, 11);
+    await tester.tap(find.byIcon(Icons.dashboard_customize_outlined));
+    await tester.pump(const Duration(milliseconds: 500));
+    tester.takeException();
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+
+    final dns = find.text(appLocalizations.dnsQuery);
+    final ip = find.text(appLocalizations.ipLookup);
+    final gesture = await tester.startGesture(tester.getCenter(dns));
+    if (!system.isDesktop) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    await gesture.moveTo(tester.getCenter(ip));
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(globalState.config.appSetting.toolboxTiles.first, 'ipLookup:small');
+
+    await tester.tap(dns);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      globalState.config.appSetting.toolboxTiles,
+      contains('dnsQuery:wide'),
+    );
+    await tester.tap(find.byIcon(Icons.check_rounded));
+    await tester.pumpAndSettle();
+    tester.takeException();
+    expect(find.byIcon(Icons.dashboard_customize_outlined), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.dashboard_customize_outlined));
+    await tester.pump(const Duration(milliseconds: 500));
+    tester.takeException();
+    await tester.tap(find.byIcon(Icons.restart_alt_rounded));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(globalState.config.appSetting.toolboxTiles, isEmpty);
+    await tester.tap(find.byIcon(Icons.check_rounded));
+    await tester.pumpAndSettle();
+    tester.takeException();
   });
 }

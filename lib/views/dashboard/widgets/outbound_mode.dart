@@ -20,9 +20,7 @@ class OutboundMode extends StatelessWidget {
       height: height,
       child: Consumer(
         builder: (_, ref, _) {
-          final mode = ref.watch(
-            patchClashConfigProvider.select((state) => state.mode),
-          );
+          final mode = ref.watch(activeOutboundModeProvider);
           return CommonCard(
             info: Info(
               label: appLocalizations.outboundMode,
@@ -134,9 +132,7 @@ class OutboundModeV2 extends StatelessWidget {
                 padding: EdgeInsets.fromLTRB(10.ap, 8.ap, 10.ap, 10.ap),
                 child: Consumer(
                   builder: (_, ref, _) {
-                    final mode = ref.watch(
-                      patchClashConfigProvider.select((state) => state.mode),
-                    );
+                    final mode = ref.watch(activeOutboundModeProvider);
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -265,6 +261,20 @@ class _OutboundStatusChips extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(androidRootSelectedProvider)) {
+      final status = ref.watch(rootStatusProvider);
+      return _StatusChip(
+        label: switch (status?.networkMode) {
+          'tproxy' => 'Root · 透明代理',
+          'tun' => 'Root TUN',
+          'explicit' => 'Root · 手动代理',
+          null => 'Root · 未连接',
+          '' || 'none' => 'Root · 未接管',
+          final mode => 'Root · $mode',
+        },
+        active: status?.isRunning == true && status?.networkReady == true,
+      );
+    }
     final isStart = ref.watch(runTimeProvider.select((value) => value != null));
     final realTunEnable = ref.watch(realTunEnableProvider);
     final (tunEnable, systemProxyEnable) = system.isAndroid
@@ -304,13 +314,9 @@ class _OutboundStatusChips extends ConsumerWidget {
 class _StatusChip extends StatelessWidget {
   final String label;
   final bool active;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
-  const _StatusChip({
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
+  const _StatusChip({required this.label, required this.active, this.onTap});
 
   @override
   Widget build(BuildContext context) {

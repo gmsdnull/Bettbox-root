@@ -6,7 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import com.appshub.bettbox.GlobalState
-import com.appshub.bettbox.RunState
+import com.appshub.bettbox.plugins.AndroidBackendState
 
 class PackageReplacedReceiver : BroadcastReceiver() {
     companion object {
@@ -15,6 +15,7 @@ class PackageReplacedReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        if (AndroidBackendState.blocksVpn(context)) return
         val pending = goAsync()
         if (Build.VERSION.SDK_INT >= 36) {
             GlobalState.handleStart(skipDebounce = true)

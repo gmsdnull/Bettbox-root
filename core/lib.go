@@ -1,4 +1,4 @@
-//go:build cgo
+//go:build cgo && !bettboxd
 
 package main
 
@@ -8,7 +8,9 @@ package main
 import "C"
 import (
 	bridge "core/dart-bridge"
+	"core/toolbox"
 	"encoding/json"
+	"github.com/metacubex/mihomo/constant"
 	"unsafe"
 )
 
@@ -61,6 +63,24 @@ func invokeAction(paramsChar *C.char, port C.longlong) {
 		Id:     action.Id,
 		Method: action.Method,
 		Port:   i,
+	}
+	// App-local profile utilities can run without initializing the VPN core.
+	// This method is an FFI entry only; neither control server dispatches it.
+	if action.Method == "initProfileTools" {
+		data, ok := action.Data.(string)
+		var p InitParams
+		if !ok || json.Unmarshal([]byte(data), &p) != nil || !isAllowedHomeDir(p.HomeDir) {
+			result.success(false)
+			return
+		}
+		runLock.Lock()
+		if !isInit {
+			constant.SetHomeDir(p.HomeDir)
+			toolbox.InitKvStore(p.HomeDir)
+		}
+		runLock.Unlock()
+		result.success(true)
+		return
 	}
 	go handleAction(action, result)
 }

@@ -6,6 +6,7 @@ import 'package:bett_box/state.dart';
 import 'package:flutter/services.dart';
 
 import '../clash/lib.dart';
+import '../clash/root_backend.dart';
 
 typedef NativeEventCallback = Future<void> Function(
   String method,
@@ -25,7 +26,7 @@ class Service {
   factory Service() => _instance;
 
   Future<dynamic> _handleMethodCall(MethodCall call) async {
-    for (final callback in _nativeEventCallbacks) {
+    for (final callback in List.of(_nativeEventCallbacks)) {
       await callback(call.method, call.arguments);
     }
   }
@@ -79,24 +80,51 @@ class Service {
     String profileName,
     String speedInfo,
   ) async {
-    await methodChannel.invokeMethod<void>('updateNotificationSpeed', {
-      'profileName': profileName,
-      'speedInfo': speedInfo,
-    });
+    await methodChannel.invokeMethod<void>(
+      androidBackend.isRoot
+          ? 'rootNotificationSpeed'
+          : 'updateNotificationSpeed',
+      {'profileName': profileName, 'speedInfo': speedInfo},
+    );
     _speedNotificationProfile = profileName;
   }
 
   Future<void> restoreNotification() async {
     _speedNotificationProfile = null;
-    await methodChannel.invokeMethod<void>('restoreNotification');
+    await methodChannel.invokeMethod<void>(
+      androidBackend.isRoot ? 'restoreRootNotification' : 'restoreNotification',
+    );
   }
 
   Future<bool?> setHighPriorityNotification(bool enabled) async {
+    if (androidBackend.isRoot) {
+      await methodChannel.invokeMethod<void>('setRootNotificationPriority', {
+        'enabled': enabled,
+      });
+      return true;
+    }
     return await methodChannel.invokeMethod<bool>(
       'setHighPriorityNotification',
       {'enabled': enabled},
     );
   }
+
+  Future<void> setRootRuntimeState({
+    required bool active,
+    required String profileName,
+    required bool smartStopped,
+    required bool highPriorityNotification,
+    required bool networkSpeedNotification,
+  }) => methodChannel.invokeMethod<void>('rootRuntimeState', {
+    'active': active,
+    'profileName': profileName,
+    'smartStopped': smartStopped,
+    'highPriorityNotification': highPriorityNotification,
+    'networkSpeedNotification': networkSpeedNotification,
+  });
+
+  Future<void> refreshRootNotification() =>
+      methodChannel.invokeMethod<void>('refreshRootNotification');
 
   Future<bool?> resumeCore() => methodChannel.invokeMethod<bool>('resumeCore');
 
@@ -104,5 +132,10 @@ class Service {
       methodChannel.invokeMethod<bool>('reconnectIpc');
 }
 
-Service? get service =>
+Service? get rootNotificationService =>
     system.isAndroid && !globalState.isService ? Service() : null;
+
+Service? get service =>
+    system.isAndroid && !globalState.isService && !androidBackend.isRoot
+    ? Service()
+    : null;

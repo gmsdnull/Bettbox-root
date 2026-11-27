@@ -14,6 +14,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart';
 
+import 'root_backend.dart';
+import 'root_handler.dart';
+
 @visibleForTesting
 List<Group> buildGroups(String proxiesRaw) {
   final decoded = json.decode(proxiesRaw);
@@ -54,15 +57,18 @@ List<Group> buildGroups(String proxiesRaw) {
 
 class ClashCore {
   static ClashCore? _instance;
-  late ClashHandlerInterface clashInterface;
+  RootClashHandler? _rootHandler;
 
-  ClashCore._internal() {
-    if (system.isAndroid) {
-      clashInterface = clashLib!;
-    } else {
-      clashInterface = clashService!;
-    }
-  }
+  ClashCore._internal();
+
+  ClashHandlerInterface get clashInterface => system.isAndroid
+      ? androidBackend.isRoot && !globalState.isService
+            ? (_rootHandler ??= RootClashHandler(androidBackend))
+            : clashLib!
+      : clashService!;
+
+  bool supportsAction(ActionMethod method) =>
+      !androidBackend.isRoot || RootClashHandler.supportsAction(method);
 
   factory ClashCore() {
     _instance ??= ClashCore._internal();
@@ -73,7 +79,7 @@ class ClashCore {
     return clashInterface.preload();
   }
 
-  static Future<void> initGeo() async {
+  static Future<void> initGeo({bool profileTools = false}) async {
     final homePath = await appPath.homeDirPath;
     final homeDir = Directory(homePath);
     if (!await homeDir.exists()) {
@@ -89,8 +95,10 @@ class ClashCore {
       }
       await syncBundleMRS(homePath);
     } catch (e) {
+      if (profileTools) rethrow;
       exit(0);
     }
+    if (profileTools) return;
     try {
       final legacyConfigFile = File(join(homePath, 'config.yaml'));
       if (await legacyConfigFile.exists()) {
@@ -132,6 +140,7 @@ class ClashCore {
   }
 
   Future<bool> init() async {
+    if (androidBackend.isRoot) return false;
     await initGeo();
     final homeDirPath = await appPath.homeDirPath;
     return await clashInterface.init(
@@ -346,8 +355,14 @@ class ClashCore {
 
   ConnectionsSummary _connectionsSummary = const ConnectionsSummary();
   DateTime? _connectionsSummaryAt;
+  Object? _connectionsSummaryBackend;
 
   Future<ConnectionsSummary> getConnectionsSummary({Duration? maxAge}) async {
+    final backend = (
+      androidBackend.mode,
+      androidBackend.isRoot ? androidBackend.status?.instanceId : null,
+    );
+    if (_connectionsSummaryBackend != backend) _connectionsSummaryAt = null;
     final at = _connectionsSummaryAt;
     if (maxAge != null &&
         at != null &&
@@ -366,6 +381,7 @@ class ClashCore {
     }
     _connectionsSummary = summary;
     _connectionsSummaryAt = DateTime.now();
+    _connectionsSummaryBackend = backend;
     return summary;
   }
 
@@ -582,6 +598,11 @@ class ClashCore {
   }
 
   Future<int> getMemory() async {
+    if (androidBackend.isRoot) {
+      return supportsAction(ActionMethod.getCoreStatus)
+          ? (await getCoreStatus())?.physical ?? 0
+          : 0;
+    }
     final value = await clashInterface.getMemory();
     if (value.isEmpty) {
       return 0;

@@ -1,5 +1,6 @@
 import 'dart:ffi';
 
+import 'package:bett_box/clash/root_backend.dart';
 import 'package:bett_box/plugins/app.dart';
 import 'package:bett_box/state.dart';
 
@@ -8,6 +9,7 @@ import 'system.dart';
 class Android {
   Future<void> init() async {
     app.onExit = () async {
+      androidBackend.setForeground(false);
       await globalState.appController.savePreferences();
     };
     app.onInstallFailed = () {

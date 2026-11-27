@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="root_notification_checking">正在确认 Root 服务状态</string>
+    <string name="root_notification_waiting">Root 服务正在等待网络就绪</string>
+    <string name="root_notification_unavailable">暂时无法确认 Root 状态</string>
+    <string name="root_notification_doze">Root 服务已在设备休眠期间暂停</string>
+</resources>

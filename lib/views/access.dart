@@ -461,6 +461,14 @@ class _AccessViewState extends ConsumerState<AccessView>
 
   @override
   Widget build(BuildContext context) {
+    final isRoot = ref.watch(androidRootSelectedProvider);
+    final rootAccessTip = !isRoot
+        ? ''
+        : ref.watch(rootStatusProvider) == null
+        ? '\n尚未连接 Root 后台：当前仅编辑本地名单，连接后才能应用。'
+        : !ref.watch(rootCapabilitiesProvider).contains('setNetworkOptions')
+        ? '\n当前 Root 后台缺少应用分流能力，请升级模块并连接后台后应用名单。'
+        : '';
     final state = ref.watch(packageListSelectorStateProvider);
     final accessControl = state.accessControl;
     final accessControlMode = accessControl.mode;
@@ -484,6 +492,18 @@ class _AccessViewState extends ConsumerState<AccessView>
     return Column(
       mainAxisSize: MainAxisSize.max,
       children: [
+        if (isRoot)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Text(
+              'Root 按应用 UID 分流：允许模式仅代理所选应用，拒绝模式让所选应用直连。'
+              '同 UID 应用一起生效；未安装应用不生成规则，仅识别系统包列表中的 UID。'
+              '启用分流时，共享系统 DNS（UID 0/1051）保守直连，可能绕过内核 DNS/规则解析；'
+              '应用自行发送的 DNS 随名单处理。设置由 Root 后台应用，不启动 VPN 服务。'
+              '$rootAccessTip',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
         Flexible(
           flex: 0,
           child: Padding(

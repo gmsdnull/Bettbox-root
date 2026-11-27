@@ -1,19 +1,55 @@
 package com.appshub.bettbox.widget
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import com.appshub.bettbox.GlobalState
 import com.appshub.bettbox.plugins.AppPlugin
+import com.appshub.bettbox.root.RootShortcutControl
 import org.json.JSONObject
 
 enum class HomeWidgetStyle { LARGE, WIDE, SQUARE }
 
 abstract class HomeWidgetProvider : AppWidgetProvider() {
     abstract val style: HomeWidgetStyle
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == HomeWidgets.ACTION_ROOT_TOGGLE) {
+            // This explicit PendingIntent targets an existing non-exported provider.
+            // A stale Root widget click is never reinterpreted as a VPN click.
+            if (RootShortcutControl.isRoot(context)) {
+                val pending = goAsync()
+                try {
+                    RootShortcutControl.perform(context, RootShortcutControl.Action.TOGGLE) { pending.finish() }
+                } catch (_: Exception) {
+                    pending.finish()
+                }
+            }
+            return
+        }
+        val refreshRoot = RootShortcutControl.isRoot(context) && intent.action in setOf(
+            AppWidgetManager.ACTION_APPWIDGET_UPDATE,
+            AppWidgetManager.ACTION_APPWIDGET_OPTIONS_CHANGED,
+            AppWidgetManager.ACTION_APPWIDGET_ENABLED,
+        )
+        if (refreshRoot) {
+            val pending = goAsync()
+            try {
+                super.onReceive(context, intent)
+                RootShortcutControl.refresh(context) { pending.finish() }
+            } catch (_: Exception) {
+                pending.finish()
+            }
+        } else {
+            super.onReceive(context, intent)
+        }
+    }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val snapshot = HomeWidgets.snapshot(context)
@@ -56,6 +92,8 @@ object HomeWidgets {
     private const val KEY_SNAPSHOT = "snapshot"
     const val EXTRA_ACTION = "bettbox.home_widget.action"
     const val ACTION_REFRESH = "refresh"
+    const val ACTION_ROOT_TOGGLE = "com.appshub.bettbox.home_widget.ROOT_TOGGLE"
+    private val main = Handler(Looper.getMainLooper())
 
     @Volatile
     private var pendingAction: String? = null
@@ -88,7 +126,11 @@ object HomeWidgets {
         refreshAll(context)
     }
 
-    fun refreshAll(context: Context) {
+    fun refreshAll(context: Context, refreshRoot: Boolean = true) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { refreshAll(context.applicationContext, refreshRoot) }
+            return
+        }
         val manager = AppWidgetManager.getInstance(context)
         var snapshot: JSONObject? = null
         var loaded = false
@@ -101,6 +143,7 @@ object HomeWidgets {
             }
             ids.forEach { render(context, manager, it, style, snapshot) }
         }
+        if (loaded && refreshRoot && RootShortcutControl.isRoot(context)) RootShortcutControl.refresh(context)
     }
 
     fun render(
@@ -111,10 +154,23 @@ object HomeWidgets {
         snapshot: JSONObject?,
     ) {
         runCatching {
-            val views = HomeWidgetRenderer(context, snapshot, GlobalState.currentRunState)
+            val runState = if (RootShortcutControl.isRoot(context)) {
+                RootShortcutControl.snapshot(context).runState
+            } else GlobalState.currentRunState
+            val views = HomeWidgetRenderer(context, snapshot, runState)
                 .build(style, manager.getAppWidgetOptions(id))
             manager.updateAppWidget(id, views)
         }
+    }
+
+    fun rootToggleIntent(context: Context, style: HomeWidgetStyle): PendingIntent {
+        val provider = providers.first { it.second == style }.first
+        return PendingIntent.getBroadcast(
+            context,
+            20 + style.ordinal,
+            Intent(context, provider).setAction(ACTION_ROOT_TOGGLE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     fun launchIntent(context: Context, action: String?): Intent? =

@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.service.quicksettings.TileService
+import com.appshub.bettbox.plugins.AndroidBackendState
 import com.appshub.bettbox.plugins.AppPlugin
 import com.appshub.bettbox.plugins.ServicePlugin
 import com.appshub.bettbox.plugins.TilePlugin
@@ -179,6 +180,7 @@ object GlobalState {
     }
 
     fun syncStatus() {
+        if (AndroidBackendState.blocksVpn()) return
         if (currentRunState == RunState.PENDING) return
         val status = VpnPlugin.getStatus()
         updateRunState(if (status) RunState.START else RunState.STOP)
@@ -196,6 +198,7 @@ object GlobalState {
     }
 
     fun handleToggle() {
+        if (AndroidBackendState.blocksVpn()) return
         if (!acquireToggleSlot()) return
         when (currentRunState) {
             RunState.START -> handleStop(skipDebounce = true)
@@ -205,18 +208,19 @@ object GlobalState {
     }
 
     fun handleStart(skipDebounce: Boolean = false): Boolean {
-        if (!skipDebounce && !acquireToggleSlot()) return false
-        if (currentRunState != RunState.STOP) return false
-
-        updateRunState(RunState.PENDING)
-        startPendingTimeout()
-        runLock.withLock {
+        return runLock.withLock {
+            if (AndroidBackendState.blocksVpn()) return@withLock false
+            if (!skipDebounce && !acquireToggleSlot()) return@withLock false
+            if (currentRunState != RunState.STOP) return@withLock false
+            updateRunState(RunState.PENDING)
+            startPendingTimeout()
             getCurrentTilePlugin()?.handleStart() ?: initServiceEngine()
+            true
         }
-        return true
     }
 
     fun handleStop(skipDebounce: Boolean = false) {
+        if (AndroidBackendState.blocksVpn()) return
         if (!skipDebounce && !acquireToggleSlot()) return
         if (currentRunState != RunState.START) return
 
@@ -254,7 +258,7 @@ object GlobalState {
 
     fun initServiceEngine(flags: List<String>? = null) {
         runLock.withLock {
-            if (serviceEngine != null) return
+            if (AndroidBackendState.blocksVpn() || serviceEngine != null) return
             
             val defaultArgs = if (flutterEngine == null && !isCurrentlyStopping()) listOf("quick") else null
             val args = flags ?: defaultArgs
@@ -293,6 +297,7 @@ object GlobalState {
     }
 
     fun reconnectIpc() {
+        if (AndroidBackendState.blocksVpn()) return
         (serviceEngine?.plugins?.get(TilePlugin::class.java) as? TilePlugin)?.handleReconnectIpc()
     }
 }

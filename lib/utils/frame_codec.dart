@@ -20,6 +20,10 @@ class FrameDecoder {
   static const _initialCapacity = 64 * 1024;
   static const _retainedCapacity = 1024 * 1024;
 
+  FrameDecoder({this.maxLength = maxFrameLength});
+
+  final int maxLength;
+
   Uint8List _buffer = Uint8List(0);
   int _start = 0;
   int _end = 0;
@@ -51,7 +55,7 @@ class FrameDecoder {
           _start,
           _start + 4,
         ).getUint32(0, Endian.little);
-        if (length > maxFrameLength) {
+        if (length > maxLength) {
           throw FormatException('Invalid or too large frame length: $length');
         }
         if (_end - _start < 4 + length) {
@@ -86,9 +90,13 @@ class FrameDecoder {
 }
 
 class FrameDecoderTransformer extends StreamTransformerBase<Uint8List, String> {
+  FrameDecoderTransformer({this.maxLength = maxFrameLength});
+
+  final int maxLength;
+
   @override
   Stream<String> bind(Stream<Uint8List> stream) {
-    final decoder = FrameDecoder();
+    final decoder = FrameDecoder(maxLength: maxLength);
     return stream.expand((data) => decoder.decode(data));
   }
 }

@@ -453,7 +453,10 @@ class HighPriorityNotificationItem extends ConsumerWidget {
                 (state) => state.copyWith(highPriorityNotification: value),
               );
           if (system.isAndroid) {
-            await service?.setHighPriorityNotification(value);
+            final notifications = ref.read(androidRootSelectedProvider)
+                ? rootNotificationService
+                : service;
+            await notifications?.setHighPriorityNotification(value);
           }
         },
       ),
@@ -481,7 +484,10 @@ class NetworkSpeedNotificationItem extends ConsumerWidget {
                 (state) => state.copyWith(networkSpeedNotification: value),
               );
           if (!value && system.isAndroid) {
-            await service?.restoreNotification();
+            final notifications = ref.read(androidRootSelectedProvider)
+                ? rootNotificationService
+                : service;
+            await notifications?.restoreNotification();
           }
         },
       ),
@@ -751,28 +757,30 @@ class _OtherSettingViewState extends State<OtherSettingView>
   }
 
   @override
-  Widget build(BuildContext context) {
-    List<Widget> items = [
-      const SmartAutoStopSection(),
-      if (system.isAndroid) const DozeSuspendItem(),
-      if (system.isAndroid) const QuickResponseItem(),
-      if (system.isAndroid) const StoreFixItem(),
-      const LoopbackProtectionItem(),
-      const DisableQuicSection(),
-      if (system.isAndroid) const HighPriorityNotificationItem(),
-      if (system.isAndroid) const NetworkSpeedNotificationItem(),
-      if (!system.isAndroid) const TraySection(),
-      if (system.isWindows) const HighPriorityItem(),
-      if (system.isWindows) const NetworkFixItem(),
-      if (system.isDesktop) const CloseConnectionsItem(),
-      if (_showBatteryOptimization)
-        BatteryOptimizationItem(onRequest: _requestBatteryOptimization),
-    ];
+  Widget build(BuildContext context) => Consumer(
+    builder: (context, ref, _) {
+      List<Widget> items = [
+        const SmartAutoStopSection(),
+        if (system.isAndroid) const DozeSuspendItem(),
+        if (system.isAndroid) const QuickResponseItem(),
+        if (system.isAndroid) const StoreFixItem(),
+        const LoopbackProtectionItem(),
+        const DisableQuicSection(),
+        if (system.isAndroid) const HighPriorityNotificationItem(),
+        if (system.isAndroid) const NetworkSpeedNotificationItem(),
+        if (!system.isAndroid) const TraySection(),
+        if (system.isWindows) const HighPriorityItem(),
+        if (system.isWindows) const NetworkFixItem(),
+        if (system.isDesktop) const CloseConnectionsItem(),
+        if (_showBatteryOptimization)
+          BatteryOptimizationItem(onRequest: _requestBatteryOptimization),
+      ];
 
-    if (items.isEmpty) {
-      return const Center(child: Text('No settings available'));
-    }
+      if (items.isEmpty) {
+        return const Center(child: Text('No settings available'));
+      }
 
-    return generateListView(generateSection(items: items));
-  }
+      return generateListView(generateSection(items: items));
+    },
+  );
 }

@@ -1,0 +1,20 @@
+mode: rule
+ipv6: true
+log-level: info
+proxies:
+  - {name: FIXTURE, type: socks5, server: 127.0.0.1, port: 18083, udp: true}
+proxy-groups:
+  - name: E2E
+    type: select
+    proxies: [FIXTURE, REJECT, DIRECT]
+rules:
+  - IP-CIDR,203.0.113.9/32,E2E,no-resolve
+  - IP-CIDR6,2001:db8::9/128,E2E,no-resolve
+  - MATCH,DIRECT
+dns:
+  enable: true
+  ipv6: true
+  enhanced-mode: redir-host
+  nameserver: ["https://1.1.1.1/dns-query"]
+  nameserver-policy:
+    '+.bettbox.test': ["udp://127.0.0.1:18053"]

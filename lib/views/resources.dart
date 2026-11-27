@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/models/models.dart';
 import 'package:bett_box/providers/app.dart';
+import 'package:bett_box/providers/android_backend.dart';
 import 'package:bett_box/providers/config.dart';
 import 'package:bett_box/views/proxies/providers.dart';
 import 'package:bett_box/state.dart';
@@ -12,6 +14,13 @@ import 'package:bett_box/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' hide context;
+
+bool _canApplyGeoConfig(WidgetRef ref) =>
+    !ref.read(androidRootSelectedProvider) ||
+    {
+      'applyConfig',
+      'validateConfig',
+    }.every(ref.read(rootCapabilitiesProvider).contains);
 
 @immutable
 class GeoItem {
@@ -44,7 +53,10 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
   ];
 
   Future<void> _handleSyncAll() async {
-    if (ref.read(geoUpdatingKeysProvider).isNotEmpty) return;
+    if (!clashCore.supportsAction(ActionMethod.updateGeoData) ||
+        ref.read(geoUpdatingKeysProvider).isNotEmpty) {
+      return;
+    }
 
     final syncItems = geoItems
         .where((geoItem) => geoItem.key != 'mrs')
@@ -93,11 +105,12 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
   }
 
   Future<void> _handleResetAll() async {
+    if (!_canApplyGeoConfig(ref)) return;
     final res = await globalState.showMessage(
       title: appLocalizations.reset,
       message: TextSpan(text: appLocalizations.resetTip),
     );
-    if (res != true) {
+    if (res != true || !_canApplyGeoConfig(ref)) {
       return;
     }
     ref.read(patchClashConfigProvider.notifier).updateState((state) {
@@ -151,12 +164,19 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(androidRootSelectedProvider);
+    ref.watch(rootCapabilitiesProvider);
+    final canSync = clashCore.supportsAction(ActionMethod.updateGeoData);
+    final canEditSources = _canApplyGeoConfig(ref);
+    final canUpdateProviders =
+        clashCore.supportsAction(ActionMethod.updateExternalProvider) &&
+        clashCore.supportsAction(ActionMethod.getExternalProvider);
     final isUpdating = ref.watch(
       geoUpdatingKeysProvider.select((keys) => keys.isNotEmpty),
     );
-    final hasProviders = ref.watch(
-      providersProvider.select((state) => state.isNotEmpty),
-    );
+    final hasProviders =
+        clashCore.supportsAction(ActionMethod.getExternalProviders) &&
+        ref.watch(providersProvider.select((state) => state.isNotEmpty));
     final showProviders = hasProviders && (_showProviders ??= true);
     final resources = ScrollEdgeRise(
       builder: (context, rise) => ListView(
@@ -202,7 +222,9 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
       actions: showProviders
           ? [
               IconButton(
-                onPressed: () => updateExternalProviders(ref, context),
+                onPressed: canUpdateProviders
+                    ? () => updateExternalProviders(ref, context)
+                    : null,
                 tooltip: appLocalizations.update,
                 icon: const AppIcon(Icons.sync),
               ),
@@ -224,12 +246,12 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
                     PopupMenuItemData(
                       icon: Icons.sync,
                       label: appLocalizations.syncAll,
-                      onPressed: isUpdating ? null : _handleSyncAll,
+                      onPressed: isUpdating || !canSync ? null : _handleSyncAll,
                     ),
                     PopupMenuItemData(
                       icon: Icons.replay,
                       label: appLocalizations.reset,
-                      onPressed: _handleResetAll,
+                      onPressed: canEditSources ? _handleResetAll : null,
                     ),
                   ],
                 ),
@@ -238,12 +260,12 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
           : [
               IconButton(
                 icon: const AppIcon(Icons.replay),
-                onPressed: _handleResetAll,
+                onPressed: canEditSources ? _handleResetAll : null,
                 tooltip: appLocalizations.reset,
               ),
               IconButton(
                 icon: syncIcon ?? const AppIcon(Icons.sync),
-                onPressed: isUpdating ? null : _handleSyncAll,
+                onPressed: isUpdating || !canSync ? null : _handleSyncAll,
                 tooltip: appLocalizations.syncAll,
               ),
             ],
@@ -269,7 +291,7 @@ class GeoDataListItem extends ConsumerStatefulWidget {
 
 class _GeoDataListItemState extends ConsumerState<GeoDataListItem> {
   GeoItem get geoItem => widget.geoItem;
-  late Future<FileInfo> _fileInfoFuture;
+  late Future<FileInfo?> _fileInfoFuture;
 
   @override
   void initState() {
@@ -286,6 +308,7 @@ class _GeoDataListItemState extends ConsumerState<GeoDataListItem> {
   }
 
   Future<void> _updateUrl(String url) async {
+    if (!_canApplyGeoConfig(ref)) return;
     final defaultValue = switch (geoItem.key) {
       'mmdb' => defaultGeoXUrl.mmdb,
       'asn' => defaultGeoXUrl.asn,
@@ -299,7 +322,7 @@ class _GeoDataListItemState extends ConsumerState<GeoDataListItem> {
         defaultValue: defaultValue,
       ),
     );
-    if (newUrl != null && newUrl != url && mounted) {
+    if (newUrl != null && newUrl != url && mounted && _canApplyGeoConfig(ref)) {
       try {
         if (!newUrl.isHttpUrl) {
           throw 'Invalid url';
@@ -326,16 +349,26 @@ class _GeoDataListItemState extends ConsumerState<GeoDataListItem> {
     }
   }
 
-  Future<FileInfo> _getGeoFileLastModified(String fileName) async {
+  Future<FileInfo?> _getGeoFileLastModified(String fileName) async {
+    if (ref.read(androidRootSelectedProvider) && geoItem.key != 'mrs') {
+      return null;
+    }
     final homePath = await appPath.homeDirPath;
     final file = File(join(homePath, fileName));
-    final lastModified = await file.lastModified();
-    final size = await file.length();
-    return FileInfo(size: size, lastModified: lastModified);
+    try {
+      final lastModified = await file.lastModified();
+      final size = await file.length();
+      return FileInfo(size: size, lastModified: lastModified);
+    } on FileSystemException {
+      return null;
+    }
   }
 
   Future<void> _handleUpdateGeoDataItem() async {
-    if (ref.read(geoUpdatingKeysProvider).contains(geoItem.key)) return;
+    if (!clashCore.supportsAction(ActionMethod.updateGeoData) ||
+        ref.read(geoUpdatingKeysProvider).contains(geoItem.key)) {
+      return;
+    }
 
     await globalState.appController.safeRun<void>(
       () async {
@@ -361,6 +394,15 @@ class _GeoDataListItemState extends ConsumerState<GeoDataListItem> {
 
   @override
   Widget build(BuildContext context) {
+    final root = ref.watch(androidRootSelectedProvider);
+    ref.watch(rootCapabilitiesProvider);
+    final canSync = clashCore.supportsAction(ActionMethod.updateGeoData);
+    final canEditSources = _canApplyGeoConfig(ref);
+    ref.listen(androidRootSelectedProvider, (_, _) {
+      setState(() {
+        _fileInfoFuture = _getGeoFileLastModified(geoItem.fileName);
+      });
+    });
     ref.listen(geoUpdatingKeysProvider.select((s) => s.contains(geoItem.key)), (
       prev,
       next,
@@ -396,23 +438,29 @@ class _GeoDataListItemState extends ConsumerState<GeoDataListItem> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 6),
-                FutureBuilder<FileInfo>(
-                  future: _fileInfoFuture,
-                  builder: (_, snapshot) {
-                    final height = globalState.measure.bodyMediumHeight;
-                    return SizedBox(
-                      height: height,
-                      child: snapshot.data == null
-                          ? SizedBox(width: height, height: height)
-                          : Text(
-                              isBundleMRS
-                                  ? '${TrafficValue(value: snapshot.data!.size).show}  ·  Bundled'
-                                  : snapshot.data!.desc,
-                              style: context.textTheme.bodyMedium,
-                            ),
-                    );
-                  },
-                ),
+                if (root && !isBundleMRS)
+                  Text(
+                    '由 Root 服务管理，暂无法获取文件大小和更新时间',
+                    style: context.textTheme.bodyMedium,
+                  )
+                else
+                  FutureBuilder<FileInfo?>(
+                    future: _fileInfoFuture,
+                    builder: (_, snapshot) {
+                      final height = globalState.measure.bodyMediumHeight;
+                      return SizedBox(
+                        height: height,
+                        child: snapshot.data == null
+                            ? SizedBox(width: height, height: height)
+                            : Text(
+                                isBundleMRS
+                                    ? '${TrafficValue(value: snapshot.data!.size).show}  ·  Bundled'
+                                    : snapshot.data!.desc,
+                                style: context.textTheme.bodyMedium,
+                              ),
+                      );
+                    },
+                  ),
                 const SizedBox(height: 4),
                 Text(
                   isBundleMRS
@@ -430,7 +478,7 @@ class _GeoDataListItemState extends ConsumerState<GeoDataListItem> {
                       CommonChip(
                         avatar: const AppIcon(Icons.edit),
                         label: appLocalizations.edit,
-                        onPressed: isSyncing || url == null
+                        onPressed: isSyncing || url == null || !canEditSources
                             ? null
                             : () => _updateUrl(url),
                       ),
@@ -452,7 +500,9 @@ class _GeoDataListItemState extends ConsumerState<GeoDataListItem> {
                               : CommonChip(
                                   avatar: const AppIcon(Icons.sync),
                                   label: appLocalizations.sync,
-                                  onPressed: _handleUpdateGeoDataItem,
+                                  onPressed: canSync
+                                      ? _handleUpdateGeoDataItem
+                                      : null,
                                 ),
                         ],
                       ),

@@ -68,6 +68,10 @@ android {
             (this as? com.android.build.gradle.internal.api.ApkVariantOutputImpl)?.versionCodeOverride = flutter.versionCode
         }
     }
+
+    sourceSets {
+        getByName("main").assets.srcDir(file("../../build/root-app-assets"))
+    }
 }
 
 kotlin {

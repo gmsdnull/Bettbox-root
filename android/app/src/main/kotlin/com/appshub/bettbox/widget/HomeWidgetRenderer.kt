@@ -20,6 +20,8 @@ import android.widget.RemoteViews
 import com.appshub.bettbox.R
 import com.appshub.bettbox.RunState
 import com.appshub.bettbox.extensions.getActionIntent
+import com.appshub.bettbox.plugins.AndroidBackendState
+import com.appshub.bettbox.root.RootShortcutControl
 import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.min
@@ -109,7 +111,11 @@ class HomeWidgetRenderer(
         show(views, R.id.hw_empty, false)
         show(views, R.id.hw_content, true)
         bindHeader(views, style)
-        if (style != HomeWidgetStyle.SQUARE) bindToggle(views, style)
+        if (style != HomeWidgetStyle.SQUARE) {
+            val toggleEnabled = !AndroidBackendState.blocksVpn(context) || RootShortcutControl.isRoot(context)
+            show(views, R.id.hw_toggle, toggleEnabled)
+            if (toggleEnabled) bindToggle(views, style)
+        }
         bindRefresh(views, style)
         bindNode(views, style)
         when (style) {
@@ -138,12 +144,18 @@ class HomeWidgetRenderer(
 
     private fun bindToggle(views: RemoteViews, style: HomeWidgetStyle) {
         val on = runState == RunState.START
+        val rootState = if (RootShortcutControl.isRoot(context)) RootShortcutControl.snapshot(context) else null
+        views.setOnClickPendingIntent(R.id.hw_toggle, null)
+        views.setContentDescription(
+            R.id.hw_toggle,
+            rootState?.label ?: string(if (on) "onLabel" else "offLabel"),
+        )
         tint(views, R.id.hw_toggle_bg, if (on) "active" else "tonal")
         tint(views, R.id.hw_toggle_icon, if (on) "onActive" else "onSurfaceVariant")
         if (style == HomeWidgetStyle.LARGE) {
             views.setTextViewText(
                 R.id.hw_toggle_label,
-                string(if (on) "onLabel" else "offLabel"),
+                rootState?.label?.removePrefix("Root · ") ?: string(if (on) "onLabel" else "offLabel"),
             )
             text(views, R.id.hw_toggle_label, if (on) "onActive" else "onSurfaceVariant")
         }
@@ -152,8 +164,12 @@ class HomeWidgetRenderer(
             return
         }
         views.setInt(R.id.hw_toggle_icon, "setImageAlpha", 255)
-        activity(12, tempActivity("CHANGE"))?.let {
-            views.setOnClickPendingIntent(R.id.hw_toggle, it)
+        if (rootState != null) {
+            views.setOnClickPendingIntent(R.id.hw_toggle, HomeWidgets.rootToggleIntent(context, style))
+        } else {
+            activity(12, tempActivity("CHANGE"))?.let {
+                views.setOnClickPendingIntent(R.id.hw_toggle, it)
+            }
         }
     }
 

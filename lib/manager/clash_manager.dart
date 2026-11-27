@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:bett_box/clash/clash.dart';
+import 'package:bett_box/clash/root_backend.dart';
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/controller.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/models/models.dart';
 import 'package:bett_box/providers/app.dart';
@@ -34,6 +36,7 @@ class _ClashContainerState extends ConsumerState<ClashManager>
   }
 
   void _syncForeground() {
+    if (androidBackend.isRoot) return;
     clashCore.setForeground(!globalState.backgroundMode.value);
   }
 
@@ -46,6 +49,11 @@ class _ClashContainerState extends ConsumerState<ClashManager>
       unawaited(clashCore.preload().then((_) => _syncForeground()));
     }
     ref.listenManual(needSetupProvider, (prev, next) {
+      if (androidBackend.switching ||
+          (androidBackend.isRoot &&
+              (prev == null || !ref.read(initProvider)))) {
+        return;
+      }
       if (prev != next) {
         final fullRestart =
             system.isDesktop &&
@@ -66,13 +74,44 @@ class _ClashContainerState extends ConsumerState<ClashManager>
       },
     );
     ref.listenManual(coreStateProvider, (prev, next) async {
-      if (prev != next) {
+      if (androidBackend.switching || prev == next) return;
+      if (androidBackend.isRoot) {
+        if (prev == null ||
+            !ref.read(initProvider) ||
+            androidBackend.status == null) {
+          return;
+        }
+        try {
+          await globalState.appController.syncRootPresentationState();
+          if (prev.vpnProps.accessControl != next.vpnProps.accessControl) {
+            await globalState.appController.syncRootAccessControl(
+              next.vpnProps.accessControl,
+            );
+          }
+        } catch (error) {
+          globalState.showNotifier(error.toString());
+        }
+      } else {
         await clashCore.setState(next);
       }
     });
     ref.listenManual(updateParamsProvider, (prev, next) {
+      if (androidBackend.switching ||
+          (androidBackend.isRoot &&
+              (prev == null || !ref.read(initProvider)))) {
+        return;
+      }
       if (prev != next) {
         globalState.appController.updateClashConfigDebounce();
+      }
+    });
+    ref.listenManual(initProvider, (prev, next) {
+      if (next && androidBackend.isRoot) {
+        unawaited(
+          globalState.appController.syncRootPresentationState().catchError(
+            (Object _) {},
+          ),
+        );
       }
     });
 
@@ -144,6 +183,7 @@ class _ClashContainerState extends ConsumerState<ClashManager>
 
   @override
   void onLog(Log log) {
+    if (androidBackend.isRoot && !ref.read(appSettingProvider).openLogs) return;
     globalState.appController.addLog(log);
     if (log.logLevel == LogLevel.error) {
       _notifyError(log.payload);

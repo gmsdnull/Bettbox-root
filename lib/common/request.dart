@@ -8,11 +8,19 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:intl/intl.dart';
 import 'package:bett_box/clash/clash.dart';
+import 'package:bett_box/clash/root_backend.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/models/models.dart';
 import 'package:bett_box/state.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+
+@visibleForTesting
+String? ipDetectionProxyOverride({
+  required bool rootMode,
+  String? explicitProxy,
+}) =>
+    explicitProxy ?? (rootMode ? 'DIRECT' : null);
 
 class _LimitedByteSink extends ByteConversionSinkBase {
   _LimitedByteSink(this.maxBytes);
@@ -40,6 +48,8 @@ class Request {
   late final Dio _dio;
   late final Dio _clashDio;
   String? userAgent;
+  @visibleForTesting
+  List<String>? ipSourcesOverrideForTesting;
 
   Request() {
     _dio = Dio(BaseOptions(headers: {'User-Agent': browserUa}));
@@ -399,11 +409,14 @@ class Request {
   }
 
   List<String> _getPrimaryIpSources() {
+    final override = ipSourcesOverrideForTesting;
+    if (override != null) return override;
     final locale = Intl.getCurrentLocale().toLowerCase();
     final isZh = locale.startsWith('zh');
     return [
-      isZh ? 'http://ip-api.com/json/?lang=zh-CN' : 'http://ip-api.com/json',
+      'https://ipapi.co/json/',
       'https://get.geojs.io/v1/ip/geo.json',
+      isZh ? 'https://ip-api.com/json/?lang=zh-CN' : 'https://ip-api.com/json',
     ];
   }
 
@@ -429,6 +442,10 @@ class Request {
     void Function(IpInfo info)? onUpdate,
     String? proxy,
   }) async {
+    final proxyOverride = ipDetectionProxyOverride(
+      rootMode: androidBackend.isRoot,
+      explicitProxy: proxy,
+    );
     final effectiveTimeout = timeout ?? const Duration(seconds: 5);
 
     final dio = Dio(
@@ -436,6 +453,7 @@ class Request {
         receiveTimeout: effectiveTimeout,
         connectTimeout: effectiveTimeout,
         sendTimeout: effectiveTimeout,
+        validateStatus: (_) => true,
       ),
     );
     dio.httpClientAdapter = IOHttpClientAdapter(
@@ -443,7 +461,7 @@ class Request {
         final client = HttpClient();
         client.autoUncompress = false;
         client.connectionTimeout = effectiveTimeout;
-        if (proxy != null) client.findProxy = (_) => proxy;
+        if (proxyOverride != null) client.findProxy = (_) => proxyOverride;
         return client;
       },
     );
@@ -453,6 +471,24 @@ class Request {
     IpInfo? fallbackInfo;
     int completedCount = 0;
     Timer? cleanupTimer;
+    final failures = <String>[];
+    var failureReported = false;
+
+    String sourceHost(String url) => Uri.tryParse(url)?.host ?? 'unknown';
+
+    void recordFailure(String url, String reason) {
+      failures.add('${sourceHost(url)}: $reason');
+    }
+
+    void reportFailure() {
+      if (failureReported || primaryInfo != null || fallbackInfo != null) return;
+      failureReported = true;
+      final details = failures.isEmpty ? 'request timed out' : failures.join('; ');
+      commonPrint.warn(
+        'IP detection failed for all sources: $details',
+        module: 'Network',
+      );
+    }
 
     void cleanup() {
       cleanupTimer?.cancel();
@@ -469,6 +505,7 @@ class Request {
         if (!firstCompleter.isCompleted) {
           final res = primaryInfo ?? fallbackInfo;
           if (res != null) onUpdate?.call(res);
+          if (res == null) reportFailure();
           firstCompleter.complete(Result.success(res));
         }
         cleanup();
@@ -486,7 +523,13 @@ class Request {
               options: Options(responseType: ResponseType.bytes),
             )
             .then((res) {
-              if (res.statusCode == HttpStatus.ok && res.data != null) {
+              if (res.statusCode != HttpStatus.ok) {
+                recordFailure(url, 'HTTP ${res.statusCode ?? 'unknown'}');
+              } else if (res.data == null) {
+                recordFailure(url, 'empty response');
+              } else {
+                IpInfo? ipInfo;
+                var invalidReason = 'invalid response';
                 try {
                   final text = utf8
                       .decode(
@@ -497,7 +540,6 @@ class Request {
                         allowMalformed: true,
                       )
                       .trim();
-                  IpInfo? ipInfo;
                   if (text.startsWith('{')) {
                     final jsonMap = json.decode(text);
                     if (jsonMap is Map<String, dynamic>) {
@@ -511,33 +553,40 @@ class Request {
                   } else {
                     ipInfo = IpInfo.fromCloudflareTrace(text);
                   }
+                } catch (error) {
+                  invalidReason = 'invalid response (${error.runtimeType})';
+                }
 
-                  if (ipInfo != null) {
-                    if (isPrimary) {
-                      primaryInfo = ipInfo;
-                      onUpdate?.call(ipInfo);
-                      if (!firstCompleter.isCompleted) {
-                        firstCompleter.complete(Result.success(ipInfo));
-                      }
-                    } else {
-                      fallbackInfo = ipInfo;
-                      if (sources.length == 1) {
-                        onUpdate?.call(ipInfo);
-                        if (!firstCompleter.isCompleted) {
-                          firstCompleter.complete(Result.success(ipInfo));
-                        }
-                      }
+                if (ipInfo == null) {
+                  recordFailure(url, invalidReason);
+                } else if (isPrimary) {
+                  primaryInfo = ipInfo;
+                  onUpdate?.call(ipInfo);
+                  if (!firstCompleter.isCompleted) {
+                    firstCompleter.complete(Result.success(ipInfo));
+                  }
+                } else {
+                  fallbackInfo = ipInfo;
+                  if (sources.length == 1) {
+                    onUpdate?.call(ipInfo);
+                    if (!firstCompleter.isCompleted) {
+                      firstCompleter.complete(Result.success(ipInfo));
                     }
                   }
-                } catch (_) {}
+                }
               }
               checkAllFinished();
             })
-            .catchError((e) {
-              if (e is DioException && e.type == DioExceptionType.cancel) {
+            .catchError((Object error) {
+              if (error is DioException && error.type == DioExceptionType.cancel) {
                 if (!firstCompleter.isCompleted) {
                   firstCompleter.complete(Result.error('cancelled'));
                 }
+              } else {
+                final reason = error is DioException
+                    ? error.type.name
+                    : error.runtimeType.toString();
+                recordFailure(url, reason);
               }
               checkAllFinished();
             }),
@@ -547,6 +596,7 @@ class Request {
     return await firstCompleter.future.timeout(
       effectiveTimeout,
       onTimeout: () {
+        reportFailure();
         cleanup();
         cancelToken?.cancel('timeout');
         final res = primaryInfo ?? fallbackInfo;

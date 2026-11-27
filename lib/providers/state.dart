@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'android_backend.dart';
 import 'app.dart';
 import 'config.dart';
 
@@ -79,9 +80,7 @@ Config configState(Ref ref) {
 
 @riverpod
 GroupsState currentGroupsState(Ref ref) {
-  final mode = ref.watch(
-    patchClashConfigProvider.select((state) => state.mode),
-  );
+  final mode = ref.watch(activeOutboundModeProvider);
   final groups = ref.watch(groupsProvider);
   final showHiddenItems = ref.watch(
     proxiesStyleSettingProvider.select((state) => state.showHiddenItems),
@@ -826,6 +825,10 @@ int? getDelay(Ref ref, {required String proxyName, String? testUrl}) {
 
 @riverpod
 SelectedMap selectedMap(Ref ref) {
+  if (ref.watch(androidRootSelectedProvider)) {
+    return ref.watch(rootStatusProvider.select((status) => status?.selected)) ??
+        const {};
+  }
   final selectedMap = ref.watch(
     currentProfileProvider.select((state) => state?.selectedMap ?? {}),
   );

@@ -42,7 +42,7 @@ func TestExpandWritesManifest(t *testing.T) {
 	var body atomic.Value
 	body.Store(manifestNodes)
 	server := manifestServer(t, &body)
-	dir := t.TempDir()
+	dir := rootTestTempDir(t)
 	raw := parsePatchProfile(t, `
 proxy-providers:
   sub:
@@ -85,7 +85,7 @@ func TestUpdateExpandedProvider(t *testing.T) {
 	var body atomic.Value
 	body.Store(manifestNodes)
 	server := manifestServer(t, &body)
-	dir := t.TempDir()
+	dir := rootTestTempDir(t)
 	profile := filepath.Join(dir, "profile.yaml")
 	if err := os.WriteFile(profile, []byte(`
 proxy-providers:

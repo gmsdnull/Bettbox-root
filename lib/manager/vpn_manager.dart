@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bett_box/clash/root_backend.dart';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/providers/app.dart';
@@ -22,6 +23,7 @@ class _VpnContainerState extends ConsumerState<VpnManager> {
   void initState() {
     super.initState();
     ref.listenManual(vpnStateProvider, (prev, next) {
+      if (androidBackend.isRoot || androidBackend.switching) return;
       // Skip tip
       if (prev == null || prev == next) return;
 
@@ -72,6 +74,7 @@ class _VpnContainerState extends ConsumerState<VpnManager> {
 
   void showTip() {
     debouncer.call(FunctionTag.vpnTip, () {
+      if (androidBackend.isRoot || androidBackend.switching) return;
       if (ref.read(runTimeProvider.notifier).isStart) {
         globalState.showNotifier(
           appLocalizations.vpnTip,

@@ -23,6 +23,7 @@ class ToolboxShortcut extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(rootCapabilitiesProvider);
     final size = this.size ?? DashboardTileSize.small;
     final saved = ref.watch(
       appSettingProvider.select((state) => state.toolboxTiles),

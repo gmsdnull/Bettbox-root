@@ -3,8 +3,10 @@ package tproxy
 import (
 	"context"
 	"net"
+	"syscall"
 
 	"github.com/metacubex/mihomo/adapter/inbound"
+	"github.com/metacubex/mihomo/common/sockopt"
 	"github.com/metacubex/mihomo/component/keepalive"
 	"github.com/metacubex/mihomo/component/mptcp"
 	C "github.com/metacubex/mihomo/constant"
@@ -42,6 +44,12 @@ func (l *Listener) handleTProxy(conn net.Conn, tunnel C.Tunnel, additions ...inb
 }
 
 func New(addr string, tunnel C.Tunnel, additions ...inbound.Addition) (*Listener, error) {
+	return NewMarked(addr, 0, tunnel, additions...)
+}
+
+// NewMarked sets SO_MARK before listening so transparent TCP reply packets do
+// not inherit a capture mark with Linux tcp_fwmark_accept (enabled by netd).
+func NewMarked(addr string, mark int, tunnel C.Tunnel, additions ...inbound.Addition) (*Listener, error) {
 	if len(additions) == 0 {
 		additions = []inbound.Addition{
 			inbound.WithInName("DEFAULT-TPROXY"),
@@ -51,6 +59,9 @@ func New(addr string, tunnel C.Tunnel, additions ...inbound.Addition) (*Listener
 	// Golang will then enable mptcp support for listeners by default when the major version of go.mod is 1.24 or higher.
 	// This can cause tproxy to malfunction on certain Linux kernel versions, so we force to disable mptcp for tproxy.
 	lc := net.ListenConfig{}
+	if mark != 0 {
+		lc.Control = func(_, _ string, c syscall.RawConn) error { return sockopt.RawConnMark(c, mark) }
+	}
 	mptcp.SetNetListenConfig(&lc, false)
 	l, err := lc.Listen(context.Background(), "tcp", addr)
 	if err != nil {
@@ -60,11 +71,13 @@ func New(addr string, tunnel C.Tunnel, additions ...inbound.Addition) (*Listener
 	tl := l.(*net.TCPListener)
 	rc, err := tl.SyscallConn()
 	if err != nil {
+		_ = l.Close()
 		return nil, err
 	}
 
 	err = setsockopt(rc, addr)
 	if err != nil {
+		_ = l.Close()
 		return nil, err
 	}
 

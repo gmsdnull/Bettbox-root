@@ -13,15 +13,30 @@ import 'package:bett_box/state.dart';
 
 import 'generated/clash_ffi.dart';
 import 'interface.dart';
+import 'root_backend.dart';
 
 class ClashLib extends ClashHandlerInterface with AndroidClashInterface {
   static ClashLib? _instance;
   Completer<bool> _canSendCompleter = Completer();
   SendPort? sendPort;
   final receiverPort = ReceivePort();
+  bool _disposed = false;
 
   ClashLib._internal() {
-    _initService();
+    _startIpc();
+  }
+
+  void _startIpc() {
+    unawaited(
+      _initService().catchError((Object error) {
+        if (!_disposed && !androidBackend.switching) {
+          commonPrint.warn(
+            'VPN core IPC initialization failed: $error',
+            module: 'IPC',
+          );
+        }
+      }),
+    );
   }
 
   @override
@@ -47,23 +62,26 @@ class ClashLib extends ClashHandlerInterface with AndroidClashInterface {
       });
     }
     final alreadyRunning = await service?.isServiceEngineRunning() ?? false;
+    if (_disposed) return;
     if (alreadyRunning) {
       await service?.reconnectIpc();
     } else {
       await service?.destroy();
+      if (_disposed) return;
       await service?.init();
     }
     await _waitForIpc();
   }
 
   Future<void> _waitForIpc() async {
-    for (var attempt = 1; ; attempt++) {
+    for (var attempt = 1; !_disposed; attempt++) {
       if (sendPort != null && _canSendCompleter.isCompleted) return;
       final connected = await _canSendCompleter.future.timeout(
         const Duration(seconds: 2),
         onTimeout: () => false,
       );
       if (connected && sendPort != null) return;
+      if (_disposed) return;
       if (attempt <= 3) {
         commonPrint.warn('Connect attempt $attempt failed', module: 'IPC');
       }
@@ -84,6 +102,34 @@ class ClashLib extends ClashHandlerInterface with AndroidClashInterface {
     return _instance!;
   }
 
+  /// Called only while handing off the old VPN backend, never on Root attach.
+  static Future<void> shutdownForBackendSwitch() async {
+    final old = _instance;
+    if (old == null) return;
+    final native = service;
+    if (await native?.isServiceEngineRunning() ?? false) {
+      if (old.sendPort == null ||
+          !await old.invoke<bool>(
+            method: ActionMethod.shutdown,
+            timeout: const Duration(seconds: 8),
+          )) {
+        throw StateError('Could not verify the VPN core shutdown');
+      }
+      await native?.destroy();
+      if (await native?.isServiceEngineRunning() ?? false) {
+        throw StateError('The VPN service engine did not stop');
+      }
+    }
+    _instance = null;
+    old._disposed = true;
+    old.sendPort = null;
+    if (!old._canSendCompleter.isCompleted) {
+      old._canSendCompleter.complete(false);
+    }
+    old.receiverPort.close();
+    IsolateNameServer.removePortNameMapping(mainIsolate);
+  }
+
   @override
   Future<bool> destroy() async {
     await service?.destroy();
@@ -92,7 +138,7 @@ class ClashLib extends ClashHandlerInterface with AndroidClashInterface {
 
   @override
   reStart() {
-    _initService();
+    _startIpc();
   }
 
   @override
@@ -175,7 +221,7 @@ class ClashLibHandler {
     return _instance!;
   }
 
-  Future<String> invokeAction(String actionParams) {
+  Future<String> invokeAction(String actionParams, {Duration? timeout}) async {
     final completer = Completer<String>();
     final receiver = ReceivePort();
     receiver.listen((message) {
@@ -184,10 +230,19 @@ class ClashLibHandler {
         receiver.close();
       }
     });
-    final actionParamsChar = actionParams.toNativeUtf8().cast<Char>();
-    clashFFI.invokeAction(actionParamsChar, receiver.sendPort.nativePort);
-    malloc.free(actionParamsChar);
-    return completer.future;
+    try {
+      final actionParamsChar = actionParams.toNativeUtf8().cast<Char>();
+      try {
+        clashFFI.invokeAction(actionParamsChar, receiver.sendPort.nativePort);
+      } finally {
+        malloc.free(actionParamsChar);
+      }
+      return await (timeout == null
+          ? completer.future
+          : completer.future.timeout(timeout));
+    } finally {
+      receiver.close();
+    }
   }
 
   Future<void> freeOSMemory() async {
@@ -361,7 +416,9 @@ class ClashLibHandler {
 }
 
 ClashLib? get clashLib =>
-    system.isAndroid && !globalState.isService ? ClashLib() : null;
+    system.isAndroid && !globalState.isService && !androidBackend.isRoot
+    ? ClashLib()
+    : null;
 
 ClashLibHandler? get clashLibHandler =>
     system.isAndroid && globalState.isService ? ClashLibHandler() : null;

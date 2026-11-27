@@ -82,6 +82,16 @@ func ParseWithBytes(buf []byte) (*config.Config, error) {
 
 // ApplyConfig dispatch configure to all parts without ExternalController
 func ApplyConfig(cfg *config.Config, force bool) {
+	_ = applyConfig(cfg, force, false)
+}
+
+// ApplyManagedConfig applies a configuration whose listeners and firewall are
+// owned by the caller. Provider initialization errors are returned for rollback.
+func ApplyManagedConfig(cfg *config.Config) error {
+	return applyConfig(cfg, false, true)
+}
+
+func applyConfig(cfg *config.Config, force, managed bool) error {
 	mux.Lock()
 	defer mux.Unlock()
 	log.SetLevel(cfg.General.LogLevel)
@@ -106,20 +116,33 @@ func ApplyConfig(cfg *config.Config, force bool) {
 	updateNTP(cfg.NTP) // initialize NTP after DNS because an NTP server may be a hostname.
 	// updateListeners(cfg.General, cfg.Listeners, force)
 	// updateTun(cfg.General) // tun should not care "force"
-	updateIPTables(cfg)
+	if !managed {
+		updateIPTables(cfg)
+	}
 	// updateTunnels(cfg.Tunnels)
 
 	tunnel.OnInnerLoading()
 
 	initInnerTcp()
-	loadProvider(cfg.Providers)
+	failedProxy := loadProvider(cfg.Providers)
 	updateProfile(cfg)
-	loadRuleProviders(cfg.RuleProviders)
+	var failedRules int
+	if managed {
+		failedRules = loadProvider(cfg.RuleProviders)
+	} else {
+		loadRuleProviders(cfg.RuleProviders)
+	}
 	runtime.GC()
 	tunnel.OnRunning()
-	updateUpdater(cfg)
+	if !managed {
+		updateUpdater(cfg)
+	}
 
 	resolver.ResetConnection()
+	if managed && failedProxy+failedRules > 0 {
+		return fmt.Errorf("provider initialization failed (%d proxy, %d rule)", failedProxy, failedRules)
+	}
+	return nil
 }
 
 func initInnerTcp() {
@@ -316,8 +339,8 @@ func updateRules(rules []C.Rule, subRules map[string][]C.Rule, ruleProviders map
 	tunnel.UpdateRules(rules, subRules, ruleProviders)
 }
 
-func loadProvider[T P.Provider](providers map[string]T) {
-	load := func(pv T) {
+func loadProvider[T P.Provider](providers map[string]T) int {
+	load := func(pv T) bool {
 		name := pv.Name()
 		if pv.VehicleType() == P.Compatible {
 			log.Infoln("Start initial compatible provider %s", name)
@@ -336,10 +359,14 @@ func loadProvider[T P.Provider](providers map[string]T) {
 					log.Errorln("initial rule provider %s error: %v", name, err)
 				}
 			}
+			return false
 		}
+		return true
 	}
 
 	wg := sync.WaitGroup{}
+	var failed int
+	var failedMu sync.Mutex
 	ch := make(chan struct{}, concurrentCount)
 	for _, pv := range providers {
 		pv := pv
@@ -347,10 +374,15 @@ func loadProvider[T P.Provider](providers map[string]T) {
 		ch <- struct{}{}
 		go func() {
 			defer func() { <-ch; wg.Done() }()
-			load(pv)
+			if !load(pv) {
+				failedMu.Lock()
+				failed++
+				failedMu.Unlock()
+			}
 		}()
 	}
 	wg.Wait()
+	return failed
 }
 
 func updateSniffer(snifferConfig *sniffer.Config) {

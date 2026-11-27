@@ -23,6 +23,7 @@ type ActionResult struct {
 	Data   interface{} `json:"data"`
 	Code   int         `json:"code"`
 	Port   int64
+	reply  func(ActionResult)
 }
 
 type actionResultHeader struct {

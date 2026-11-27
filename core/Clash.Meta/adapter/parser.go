@@ -14,6 +14,9 @@ func ParseProxy(mapping map[string]any, options ...ProxyOption) (C.Proxy, error)
 	if !existType {
 		return nil, fmt.Errorf("missing type")
 	}
+	if err := validateBettboxDaemonProxy(proxyType, mapping); err != nil {
+		return nil, err
+	}
 
 	opt := applyProxyOptions(options...)
 	basicOption := outbound.BasicOption{

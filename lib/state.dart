@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:bett_box/clash/clash.dart';
+import 'package:bett_box/clash/root_backend.dart';
 import 'package:bett_box/common/theme.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/l10n/l10n.dart';
@@ -371,7 +372,7 @@ class GlobalState {
   }
 
   Future<void> _syncVpnState() async {
-    if (!system.isAndroid) return;
+    if (!system.isAndroid || androidBackend.isRoot) return;
     try {
       final actuallyRunning = await service?.getStatus() ?? false;
       if (!actuallyRunning || isStart) return;
@@ -459,6 +460,7 @@ class GlobalState {
     UpdateTasks? tasks,
     bool includeVpnService = true,
   ]) async {
+    if (androidBackend.isRoot) return;
     startTime ??= DateTime.now();
     if (system.isAndroid && isService) {
       await clashLibHandler?.startListener();
@@ -480,6 +482,7 @@ class GlobalState {
   }
 
   Future<void> updateStartTime() async {
+    if (androidBackend.isRoot) return;
     startTime = await clashLib?.getRunTime();
   }
 
@@ -500,6 +503,7 @@ class GlobalState {
   }
 
   Future<void> handleStop([bool includeVpnService = true]) async {
+    if (androidBackend.isRoot) return;
     startTime = null;
     if (system.isAndroid && isService) {
       await clashLibHandler?.stopListener();
@@ -1480,10 +1484,13 @@ class DetectionState {
 
   void tryStartCheck() {
     if (!globalState.hasNetworkDetectionWidget) return;
-    if (!state.value.isLoading &&
-        state.value.ipInfo == null &&
-        (_preIsStart == null || state.value.errorMessage != null)) {
-      startCheck();
+    if (state.value.ipInfo != null ||
+        _pendingCheckKey != null ||
+        _pendingInit) {
+      return;
+    }
+    if (_isFirstLaunch || state.value.errorMessage != null) {
+      startCheck(immediate: true, showLoading: true, force: true);
     }
   }
 
@@ -1574,12 +1581,7 @@ class DetectionState {
     final shouldShowLoading =
         showLoading || state.value.ipInfo == null || isStateChanged;
     if (shouldShowLoading) {
-      _rawIpInfo = null;
-      state.value = state.value.copyWith(
-        isLoading: true,
-        errorMessage: null,
-        ipInfo: isStateChanged ? null : state.value.ipInfo,
-      );
+      state.value = state.value.copyWith(isLoading: true, errorMessage: null);
     }
 
     final timeout = const Duration(seconds: 8);

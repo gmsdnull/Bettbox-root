@@ -18,9 +18,11 @@ void showOutboundModeSheet(BuildContext context) {
         type: type,
         body: Consumer(
           builder: (context, ref, _) {
-            final currentMode = ref.watch(
-              patchClashConfigProvider.select((state) => state.mode),
-            );
+            final currentMode = ref.watch(activeOutboundModeProvider);
+            final root = ref.watch(androidRootSelectedProvider);
+            final canChange =
+                !root ||
+                ref.watch(rootCapabilitiesProvider).contains('setMode');
             return generateListView(
               shrinkWrap: true,
               generateSection(
@@ -39,18 +41,20 @@ void showOutboundModeSheet(BuildContext context) {
                               color: context.colorScheme.primary,
                             )
                           : null,
-                      onTap: () {
-                        if (system.isAndroid &&
-                            ref.read(
-                              appSettingProvider.select(
-                                (s) => s.enableNavBarHapticFeedback,
-                              ),
-                            )) {
-                          HapticFeedback.selectionClick();
-                        }
-                        globalState.appController.changeMode(item);
-                        Navigator.of(context).pop();
-                      },
+                      onTap: !canChange
+                          ? null
+                          : () {
+                              if (system.isAndroid &&
+                                  ref.read(
+                                    appSettingProvider.select(
+                                      (s) => s.enableNavBarHapticFeedback,
+                                    ),
+                                  )) {
+                                HapticFeedback.selectionClick();
+                              }
+                              globalState.appController.changeMode(item);
+                              Navigator.of(context).pop();
+                            },
                     ),
                 ],
               ),

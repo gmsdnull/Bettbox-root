@@ -80,7 +80,7 @@ class _StartButtonState extends ConsumerState<StartButton> {
   }
 
   List<Widget> _buildChips() {
-    final mode = ref.watch(patchClashConfigProvider.select((s) => s.mode));
+    final mode = ref.watch(activeOutboundModeProvider);
     final tun = ref.watch(patchClashConfigProvider.select((s) => s.tun.enable));
     final systemProxy = ref.watch(
       networkSettingProvider.select((s) => s.systemProxy),

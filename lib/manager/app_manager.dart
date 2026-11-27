@@ -63,10 +63,8 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
       }
     });
     ref.listenManual(initProvider, (prev, next) {
-      if (next) {
-        detectionState.flushPendingCheck();
-      }
-    });
+      if (next) detectionState.flushPendingCheck();
+    }, fireImmediately: true);
     ref.listenManual(checkMediaUnlockProvider, (prev, next) {
       if (next.b && (prev?.a != next.a)) {
         mediaUnlockState.startCheckOnNodeChange();

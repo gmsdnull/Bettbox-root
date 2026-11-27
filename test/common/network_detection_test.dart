@@ -4,8 +4,10 @@ import 'dart:io';
 
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/enum/enum.dart';
+import 'package:bett_box/l10n/l10n.dart';
 import 'package:bett_box/models/models.dart';
 import 'package:bett_box/state.dart';
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -23,6 +25,7 @@ void main() {
   late HttpServer server;
   final pending = <Completer<void>>[];
   var requestCount = 0;
+  var responseStatus = HttpStatus.ok;
 
   void setConfig({Mode mode = Mode.rule}) {
     globalState.config = Config(
@@ -35,10 +38,10 @@ void main() {
     );
   }
 
-  void setAppState({required bool isInit}) {
+  void setAppState({required bool isInit, int? runTime = 1}) {
     globalState.appState = AppState(
       isInit: isInit,
-      runTime: 1,
+      runTime: runTime,
       brightness: Brightness.light,
       version: 0,
       viewSize: Size.zero,
@@ -59,17 +62,27 @@ void main() {
 
   setUpAll(() async {
     HttpOverrides.global = BettboxHttpOverrides();
+    await AppLocalizations.load(const Locale('en'));
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    request.ipSourcesOverrideForTesting = [
+      'http://127.0.0.1:${server.port}/ip-api.com/json',
+    ];
     server.listen((request) async {
       if (request.method != 'GET') {
         request.response.statusCode = HttpStatus.badGateway;
         await request.response.close();
         return;
       }
+      final statusCode = responseStatus;
       requestCount++;
       final completer = Completer<void>();
       pending.add(completer);
       await completer.future;
+      if (statusCode != HttpStatus.ok) {
+        request.response.statusCode = statusCode;
+        await request.response.close().catchError((_) {});
+        return;
+      }
       request.response.write(
         json.encode({
           'status': 'success',
@@ -84,10 +97,12 @@ void main() {
   tearDownAll(() async {
     release();
     await server.close(force: true);
+    request.ipSourcesOverrideForTesting = null;
   });
 
   setUp(() {
     requestCount = 0;
+    responseStatus = HttpStatus.ok;
     setConfig();
     setAppState(isInit: true);
   });
@@ -108,6 +123,19 @@ void main() {
     release();
     await _waitFor(() => detectionState.state.value.ipInfo?.ip == '1.2.3.4');
     expect(detectionState.state.value.isLoading, isFalse);
+  });
+
+  test('显式强制刷新不会被相同节点键去重', () async {
+    detectionState.startCheck(immediate: true, force: true);
+    await _waitFor(() => requestCount == 1);
+    release();
+    await _waitFor(() => detectionState.state.value.ipInfo?.ip == '1.2.3.4');
+
+    detectionState.startCheck(immediate: true, showLoading: true, force: true);
+    await _waitFor(() => requestCount == 2);
+    release();
+    await _waitFor(() => !detectionState.state.value.isLoading);
+    expect(detectionState.state.value.ipInfo?.ip, '1.2.3.4');
   });
 
   test('初始化前的触发在初始化完成后补发', () async {
@@ -137,5 +165,23 @@ void main() {
 
     release();
     await _waitFor(() => detectionState.state.value.ipInfo?.ip == '1.2.3.4');
+  });
+
+  test('后台复查失败时保留上一次成功的 IP', () async {
+    setAppState(isInit: true, runTime: null);
+    detectionState.startCheck(immediate: true, showLoading: true, force: true);
+    await _waitFor(() => requestCount == 1);
+    release();
+    await _waitFor(() => detectionState.state.value.ipInfo?.ip == '1.2.3.4');
+
+    setAppState(isInit: true, runTime: 1);
+    responseStatus = HttpStatus.badGateway;
+    detectionState.startCheck(immediate: true, showLoading: true, force: true);
+    await _waitFor(() => requestCount == 2);
+    release();
+    await _waitFor(() => !detectionState.state.value.isLoading);
+
+    expect(detectionState.state.value.ipInfo?.ip, '1.2.3.4');
+    expect(detectionState.state.value.errorMessage, isNull);
   });
 }

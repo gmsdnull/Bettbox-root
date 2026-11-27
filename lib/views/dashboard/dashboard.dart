@@ -61,11 +61,16 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
   }
 
   List<DashboardWidget> _addableWidgets(List<DashboardWidget> current) {
+    final root = ref.read(androidRootSelectedProvider);
+    final capabilities = root
+        ? ref.read(rootCapabilitiesProvider)
+        : const <String>{};
     final families = {for (final item in current) item.family};
     return [
       for (final item in DashboardWidget.values)
         if (item == item.family &&
             !families.contains(item) &&
+            (!root || _rootTileSupported(item, capabilities)) &&
             item.platforms.contains(SupportPlatform.currentPlatform))
           item,
     ];
@@ -246,11 +251,16 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
                       );
                 },
               ),
-              PopupMenuItemData(
-                icon: Icons.restart_alt,
-                label: appLocalizations.restartCoreTitle,
-                onPressed: _handleRestartCore,
-              ),
+              if (!ref.read(androidRootSelectedProvider) ||
+                  _rootTileSupported(
+                    DashboardWidget.startButton,
+                    ref.read(rootCapabilitiesProvider),
+                  ))
+                PopupMenuItemData(
+                  icon: Icons.restart_alt,
+                  label: appLocalizations.restartCoreTitle,
+                  onPressed: _handleRestartCore,
+                ),
             ],
           ),
         );
@@ -291,7 +301,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
   }
 
   Future<void> _handleRestartCore() async {
-    if (system.isAndroid) {
+    if (system.isAndroid && !ref.read(androidRootSelectedProvider)) {
       await system.restartApp();
       return;
     }
@@ -326,6 +336,10 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
 
   @override
   Widget build(BuildContext context) {
+    final root = ref.watch(androidRootSelectedProvider);
+    final capabilities = root
+        ? ref.watch(rootCapabilitiesProvider)
+        : const <String>{};
     final dashboardWidgets = ref.watch(
       dashboardStateProvider.select((state) => state.dashboardWidgets),
     );
@@ -353,7 +367,8 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     );
     final children = <DashboardTile>[
       for (final item in dashboardWidgets)
-        if (item.platforms.contains(SupportPlatform.currentPlatform))
+        if (item.platforms.contains(SupportPlatform.currentPlatform) &&
+            (!root || _rootTileSupported(item, capabilities)))
           (widget: item, size: resolveDashboardSize(item, sizes)),
     ];
 
@@ -363,7 +378,10 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
         title: title,
         inset: math.max(0, (page.maxWidth - dashboardMaxGridWidth) / 2),
         isMobileView: isMobileView,
-        showStartSwitch: showStartSwitch,
+        showStartSwitch:
+            showStartSwitch &&
+            (!root ||
+                _rootTileSupported(DashboardWidget.startButton, capabilities)),
         themeMode: themeMode,
         watermark: watermark,
         spacing: spacing,
@@ -504,6 +522,30 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     );
   }
 }
+
+bool _rootTileSupported(DashboardWidget item, Set<String> capabilities) =>
+    switch (item) {
+      DashboardWidget.startButton =>
+        capabilities.contains('start') && capabilities.contains('stop'),
+      DashboardWidget.vpnButton => false,
+      DashboardWidget.mediaUnlock || DashboardWidget.mediaUnlockSmall =>
+        capabilities.contains('startToolProxy') &&
+            capabilities.contains('stopToolProxy'),
+      DashboardWidget.outboundMode ||
+      DashboardWidget.outboundModeV2 => capabilities.contains('setMode'),
+      DashboardWidget.networkSpeed ||
+      DashboardWidget.networkSpeedSmall ||
+      DashboardWidget.trafficUsage => capabilities.contains(
+        'getTrafficSnapshot',
+      ),
+      DashboardWidget.memoryInfo => capabilities.contains('getCoreStatus'),
+      DashboardWidget.connectionsCount || DashboardWidget.fcmStatus =>
+        capabilities.contains('getConnectionsSummary'),
+      DashboardWidget.providersInfo => capabilities.contains(
+        'getExternalProviders',
+      ),
+      _ => true,
+    };
 
 List<GridItem> packGridItems(List<GridItem> items, int totalColumns) {
   if (items.isEmpty) return const [];

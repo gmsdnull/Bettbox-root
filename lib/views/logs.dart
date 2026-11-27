@@ -262,6 +262,7 @@ class _LogsViewState extends ConsumerState<LogsView>
   void _initLogs() async {
     if (!mounted) return;
     clashCore.startLog();
+    if (!clashCore.supportsAction(ActionMethod.getLogs)) return;
     final history = await clashCore.getLogs();
     if (!mounted) return;
     if (history.isNotEmpty) {

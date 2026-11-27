@@ -18,6 +18,7 @@ import 'package:synchronized/synchronized.dart';
 import 'application.dart';
 import 'clash/core.dart';
 import 'clash/lib.dart';
+import 'clash/root_backend.dart';
 import 'common/common.dart';
 import 'common/external_control.dart';
 import 'common/network_matcher.dart';
@@ -25,6 +26,7 @@ import 'models/models.dart';
 
 ReceivePort? _serviceReceiverPort;
 ReceivePort? _messageReceiverPort;
+final _serviceCoreLock = Lock();
 
 Future<void> main(List<String> args) async {
   globalState.isService = false;
@@ -52,6 +54,7 @@ Future<void> main(List<String> args) async {
   PaintingBinding.instance.imageCache.maximumSizeBytes = 50 * 1024 * 1024;
 
   final version = await system.version;
+  if (system.isAndroid) await androidBackend.load();
   await Future.wait([
     globalState.initApp(version),
     clashCore.preload(),
@@ -96,6 +99,10 @@ Future<void> _service(List<String> flags) async {
   globalState.isService = true;
   WidgetsFlutterBinding.ensureInitialized();
   await globalState.init();
+  Future<bool> vpnBlocked() async =>
+      await const MethodChannel('service').invokeMethod<bool>('isVpnBlocked') ??
+      true;
+  if (await vpnBlocked()) return;
 
   {
     final quickStart = flags.contains('quick');
@@ -120,6 +127,7 @@ Future<void> _service(List<String> flags) async {
     }
 
     Future<void> checkSmartAutoStop([bool defaultChanged = false]) async {
+      if (await vpnBlocked()) return;
       try {
         await refreshVpnProps();
         final vpnProps = globalState.config.vpnProps;
@@ -175,6 +183,7 @@ Future<void> _service(List<String> flags) async {
     }
 
     Future<void> startCore() async {
+      if (await vpnBlocked()) return;
       await ClashCore.initGeo();
       unawaited(app.tip(appLocalizations.startVpn));
       final homeDirPath = await appPath.homeDirPath;
@@ -186,6 +195,7 @@ Future<void> _service(List<String> flags) async {
       unawaited(
         Future(() async {
           try {
+            if (await vpnBlocked()) return;
             final profileId = globalState.config.currentProfileId;
             if (profileId == null) {
               return;
@@ -193,11 +203,15 @@ Future<void> _service(List<String> flags) async {
             final params = await globalState.getSetupParams(
               pathConfig: clashConfig,
             );
-            final res = await clashLibHandler.quickStart(
-              InitParams(homeDir: homeDirPath, version: version),
-              params,
-              globalState.getCoreState(),
-            );
+            final res = await _serviceCoreLock.synchronized(() async {
+              if (await vpnBlocked()) return null;
+              return clashLibHandler.quickStart(
+                InitParams(homeDir: homeDirPath, version: version),
+                params,
+                globalState.getCoreState(),
+              );
+            });
+            if (res == null || await vpnBlocked()) return;
             final message = res.message;
             if (message.isNotEmpty) {
               commonPrint.error(
@@ -207,6 +221,7 @@ Future<void> _service(List<String> flags) async {
               await vpn?.stop();
               return;
             }
+            if (await vpnBlocked()) return;
             await vpn?.start(clashLibHandler.getAndroidVpnOptions());
             Future.delayed(const Duration(seconds: 2), checkSmartAutoStop);
 
@@ -218,8 +233,11 @@ Future<void> _service(List<String> flags) async {
               await vpn?.updateNotificationSpeed(profileName, '↑0B/s ↓0B/s');
             }
 
-            unawaited(clashLibHandler.startListener());
+            await _serviceCoreLock.synchronized(() async {
+              if (!await vpnBlocked()) await clashLibHandler.startListener();
+            });
           } catch (e) {
+            if (await vpnBlocked()) return;
             commonPrint.error('Background start failed: $e', module: 'Service');
             await vpn?.stop();
           }
@@ -231,6 +249,7 @@ Future<void> _service(List<String> flags) async {
       _TileListenerWithService(
         onStart: startCore,
         onStop: () async {
+          if (await vpnBlocked()) return;
           await app.tip(appLocalizations.stopVpn);
           unawaited(clashLibHandler.stopListener());
           await vpn?.stop();
@@ -282,7 +301,12 @@ void _handleMainIpc(ClashLibHandler clashLibHandler) {
 
   _serviceReceiverPort = ReceivePort();
   _serviceReceiverPort!.listen((message) async {
-    final res = await clashLibHandler.invokeAction(message as String);
+    final action = message as String;
+    final res = action.startsWith('{"method":"shutdown",')
+        ? await _serviceCoreLock.synchronized(
+            () => clashLibHandler.invokeAction(action),
+          )
+        : await clashLibHandler.invokeAction(action);
     _safeSend(sendPort, res);
   });
   _safeSend(sendPort, _serviceReceiverPort!.sendPort);

@@ -527,6 +527,7 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
     }
 
     fun requestVpnPermission(callBack: () -> Unit) {
+        if (AndroidBackendState.blocksVpn()) return
         vpnCallBack = callBack
         val intent = runCatching { VpnService.prepare(BettboxApplication.getAppContext()) }.getOrNull()
         if (intent != null) {
@@ -542,6 +543,10 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
             }
         }
         vpnCallBack?.invoke()
+    }
+
+    internal fun cancelPendingVpnPermission() {
+        vpnCallBack = null
     }
 
     fun requestNotificationsPermission() {
@@ -640,11 +645,16 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
 
     private fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
         if (!isActivityAttached) return false
-        if (requestCode == VPN_PERMISSION_REQUEST_CODE && resultCode == FlutterActivity.RESULT_OK) {
-            GlobalState.initServiceEngine()
-            vpnCallBack?.invoke()
-        } else if (requestCode == VPN_PERMISSION_REQUEST_CODE) {
-            ServicePlugin.notifyVpnStartFailed()
+        if (requestCode == VPN_PERMISSION_REQUEST_CODE) {
+            val callback = vpnCallBack
+            vpnCallBack = null
+            if (AndroidBackendState.blocksVpn() || callback == null) return true
+            if (resultCode == FlutterActivity.RESULT_OK) {
+                GlobalState.initServiceEngine()
+                callback()
+            } else {
+                ServicePlugin.notifyVpnStartFailed()
+            }
         }
         return true
     }

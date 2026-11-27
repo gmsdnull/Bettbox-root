@@ -1341,7 +1341,11 @@ function dnsHost(dns) {
 
 const chinaDNS = ['223.6.6.6#DIRECT', '119.29.29.29#DIRECT'];
 const douyinDNS = ['180.184.1.1#DIRECT', '180.184.2.2#DIRECT'];
-const policyDNS = (group) => [`1.1.1.1#${group}`, `8.8.8.8#${group}`];
+// Policy DNS must also work through TCP-only nodes (for example VLESS Reality).
+const policyDNS = (group) => [
+  `https://1.1.1.1/dns-query#${group}`,
+  `https://8.8.8.8/dns-query#${group}`,
+];
 const foreignDNS = policyDNS('默认代理');
 const defaultDNS = ['114.114.114.114#DIRECT', '119.29.29.29#DIRECT'];
 const proxyServerDNS = [

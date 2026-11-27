@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Bettbox Root</title>
+<link rel="stylesheet" href="panel.css">
+<script src="panel.js" defer></script>
+</head>
+<body>
+<div class="app">
+<header><h1 id="title">仪表盘</h1><button id="refresh" class="icon" type="button" title="刷新状态" aria-label="刷新状态">↻</button></header>
+<main>
+<section id="dashboard" aria-label="仪表盘">
+<div class="overview">
+<div><span class="brand">Bettbox Root</span><p id="status" role="status">正在连接</p></div>
+<button id="power" class="power" type="button" aria-label="启动代理" aria-pressed="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M6.4 5.6a8 8 0 1 0 11.2 0"/></svg></button>
+</div>
+<dl class="stats"><div><dt>控制服务</dt><dd id="control">—</dd></div><div><dt>配置修订</dt><dd id="revision">—</dd></div></dl>
+<div class="mode"><h2>接管模式</h2><div class="segments" role="group" aria-label="接管模式"><button id="tproxy" type="button" aria-pressed="false" disabled>TPROXY</button><button id="tun" type="button" aria-pressed="false" disabled>TUN</button></div></div>
+</section>
+<section id="profiles" aria-label="配置" hidden>
+<h2>本地配置</h2>
+<label for="file">下载目录中的 YAML</label>
+<div class="files"><select id="file" disabled><option value="">未找到 YAML</option></select><button id="scan" class="icon" type="button" title="扫描下载目录" aria-label="扫描下载目录">↻</button></div>
+<button id="import" class="primary" type="button" disabled>导入配置</button>
+</section>
+<p id="notice" role="status" aria-live="polite"></p>
+</main>
+<nav aria-label="页面导航">
+<button id="nav-dashboard" type="button" aria-current="page"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg></span>仪表盘</button>
+<button id="nav-profiles" type="button"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h8l4 4v16H6z M14 2v5h4 M9 12h6 M9 16h6"/></svg></span>配置</button>
+</nav>
+</div>
+</body>
+</html>

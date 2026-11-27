@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:bett_box/clash/clash.dart';
+import 'package:bett_box/clash/root_backend.dart';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/common/external_control.dart';
 import 'package:bett_box/l10n/l10n.dart';
@@ -272,6 +273,11 @@ class ApplicationState extends ConsumerState<Application>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (system.isAndroid) {
+      androidBackend.setForeground(
+        state == AppLifecycleState.resumed && !globalState.isExiting,
+      );
+    }
     _syncAutoUpdateTasks();
   }
 
@@ -328,7 +334,9 @@ class ApplicationState extends ConsumerState<Application>
       child: ClashManager(
         child: ConnectivityManager(
           onConnectivityChanged: (results) async {
-            if (!results.contains(ConnectivityResult.vpn)) {
+            if (!androidBackend.isRoot &&
+                !androidBackend.switching &&
+                !results.contains(ConnectivityResult.vpn)) {
               unawaited(
                 clashCore.closeConnections().then<void>(
                   (_) {},
@@ -438,6 +446,7 @@ class ApplicationState extends ConsumerState<Application>
 
   @override
   void dispose() {
+    if (system.isAndroid) globalState.appController.detachAndroidBackend();
     globalState.backgroundMode.removeListener(_syncAutoUpdateTasks);
     WidgetsBinding.instance.removeObserver(this);
     linkManager.destroy();

@@ -10,6 +10,10 @@ import com.google.gson.Gson
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import com.appshub.bettbox.BettboxApplication
+
+import com.appshub.bettbox.services.BettboxService
+
 import java.util.concurrent.CopyOnWriteArrayList
 
 class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
@@ -21,6 +25,11 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         private val mainHandler = Handler(Looper.getMainLooper())
         private val gson = Gson()
         private const val TAG = "ServicePlugin"
+        private val vpnOnlyMethods = setOf(
+            "init", "startVpn", "stopVpn", "resumeCore", "reconnectIpc",
+            "requestSmartAutoStopCheck", "updateNotificationSpeed", "restoreNotification",
+            "setHighPriorityNotification",
+        )
 
         private fun notify(method: String, arguments: Any? = null) {
             mainHandler.post {
@@ -67,6 +76,19 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            handleMethodCall(call, result)
+        } catch (_: Exception) {
+            // Platform/service/storage exceptions must not escape the channel handler.
+            result.error("service_error", "Unable to update the Android service.", null)
+        }
+    }
+
+    private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (AndroidBackendState.blocksVpn() && call.method in vpnOnlyMethods) {
+            result.error("vpn_disabled", "Android VPN is disabled in Root mode.", null)
+            return
+        }
         when (call.method) {
             "startVpn" -> handleStartVpn(call, result)
             "stopVpn" -> {
@@ -75,10 +97,15 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             }
             "resumeCore" -> {
                 Thread {
-                    VpnPlugin.resumeCore()
-                    mainHandler.post { result.success(true) }
+                    try {
+                        VpnPlugin.resumeCore()
+                        mainHandler.post { result.success(true) }
+                    } catch (_: Exception) {
+                        mainHandler.post { result.error("service_error", "Unable to resume the Android service.", null) }
+                    }
                 }.start()
             }
+            "isVpnBlocked" -> result.success(AndroidBackendState.blocksVpn())
             "isSmartStopped" -> result.success(GlobalState.isSmartStopped)
             "requestSmartAutoStopCheck" -> {
                 VpnPlugin.requestSmartAutoStopCheck()
@@ -118,6 +145,59 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             "setHighPriorityNotification" -> {
                 val enabled = call.argument<Boolean>("enabled") ?: false
                 VpnPlugin.setHighPriorityNotification(enabled)
+                result.success(true)
+            }
+            "rootRuntimeState" -> {
+                if (!AndroidBackendState.blocksVpn()) {
+                    result.error("root_only", "Root notifications require Root mode.", null)
+                    return
+                }
+                BettboxService.setRootRuntimeState(
+                    BettboxApplication.getAppContext(),
+                    call.argument<Boolean>("active") == true,
+                    call.argument<String>("profileName") ?: "Bettbox",
+                    call.argument<Boolean>("smartStopped") == true,
+                    call.argument<Boolean>("highPriorityNotification"),
+                    call.argument<Boolean>("networkSpeedNotification"),
+                )
+                result.success(true)
+            }
+            "rootNotificationSpeed" -> {
+                if (!AndroidBackendState.blocksVpn()) {
+                    result.error("root_only", "Root notifications require Root mode.", null)
+                    return
+                }
+                BettboxService.updateRootSpeed(
+                    BettboxApplication.getAppContext(),
+                    call.argument<String>("profileName") ?: "Bettbox",
+                    call.argument<String>("speedInfo") ?: "",
+                )
+                result.success(true)
+            }
+            "refreshRootNotification" -> {
+                if (!AndroidBackendState.blocksVpn()) {
+                    result.error("root_only", "Root notifications require Root mode.", null)
+                    return
+                }
+                BettboxService.refreshRootNotification(BettboxApplication.getAppContext())
+                result.success(true)
+            }
+            "restoreRootNotification" -> {
+                if (!AndroidBackendState.blocksVpn()) {
+                    result.error("root_only", "Root notifications require Root mode.", null)
+                    return
+                }
+                BettboxService.restoreRootNotification(BettboxApplication.getAppContext())
+                result.success(true)
+            }
+            "setRootNotificationPriority" -> {
+                if (!AndroidBackendState.blocksVpn()) {
+                    result.error("root_only", "Root notifications require Root mode.", null)
+                    return
+                }
+                BettboxService.setRootNotificationPriority(
+                    BettboxApplication.getAppContext(), call.argument<Boolean>("enabled") == true,
+                )
                 result.success(true)
             }
             else -> result.notImplemented()

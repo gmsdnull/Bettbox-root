@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:bett_box/clash/root_backend.dart';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/common/network_matcher.dart';
+import 'package:bett_box/controller.dart';
 import 'package:bett_box/plugins/service.dart';
 import 'package:bett_box/providers/providers.dart';
 import 'package:bett_box/state.dart';
@@ -33,44 +35,25 @@ class _SmartAutoStopManagerState extends ConsumerState<SmartAutoStopManager> {
   bool _overridePending = false;
 
   late final NativeEventCallback _nativeEventCallback;
+  Service? _observedService;
 
   @override
   void initState() {
     super.initState();
-    if (!system.isAndroid) {
-      _initConnectivityListener();
-    }
+    if (!system.isAndroid) _initConnectivityListener();
     _initNativeNetworkListener();
     _syncSmartStopped();
-  }
-
-  void _syncSmartStopped() async {
-    if (!system.isAndroid) return;
-    try {
-      final isStopped = await service?.isSmartStopped() ?? false;
-      if (mounted) {
-        ref.read(isSmartStoppedProvider.notifier).set(isStopped);
-      }
-    } catch (_) {}
-  }
-
-  void _initNativeNetworkListener() {
-    _nativeEventCallback = (String method, dynamic arguments) async {
-      if (method == 'networkChanged') {
-        _syncSmartStopped();
-      }
-    };
-    service?.addNativeEventCallback(_nativeEventCallback);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
     ref.listenManual(vpnSettingProvider, (prev, next) {
       if (prev?.smartAutoStop != next.smartAutoStop ||
-          prev?.smartAutoStopNetworks != next.smartAutoStopNetworks) {
+          prev?.smartAutoStopNetworks != next.smartAutoStopNetworks ||
+          prev?.dozeSuspend != next.dozeSuspend ||
+          prev?.highPriorityNotification != next.highPriorityNotification ||
+          prev?.networkSpeedNotification != next.networkSpeedNotification) {
         _onSettingsChanged();
       }
+    });
+    ref.listenManual(initProvider, (_, next) {
+      if (next && androidBackend.isRoot) _onSettingsChanged();
     });
     ref.listenManual(runTimeProvider.select((value) => value != null), (
       prev,
@@ -95,6 +78,43 @@ class _SmartAutoStopManagerState extends ConsumerState<SmartAutoStopManager> {
     });
   }
 
+  void _syncSmartStopped() async {
+    if (!system.isAndroid) return;
+    if (androidBackend.isRoot) {
+      final status = androidBackend.status;
+      if (status != null && mounted) {
+        ref.read(isSmartStoppedProvider.notifier).set(status.smartStopped);
+      }
+      return;
+    }
+    try {
+      final isStopped = await service?.isSmartStopped() ?? false;
+      if (mounted && !androidBackend.isRoot) {
+        ref.read(isSmartStoppedProvider.notifier).set(isStopped);
+      }
+    } catch (_) {}
+  }
+
+  void _initNativeNetworkListener() {
+    _nativeEventCallback = (String method, dynamic arguments) async {
+      if (method == 'networkChanged') _syncSmartStopped();
+    };
+    _bindNativeService();
+    ref.listenManual(androidRootSelectedProvider, (_, _) {
+      _bindNativeService();
+      _syncSmartStopped();
+      _onSettingsChanged();
+    });
+  }
+
+  void _bindNativeService() {
+    final native = androidBackend.isRoot ? rootNotificationService : service;
+    if (identical(native, _observedService)) return;
+    _observedService?.removeNativeEventCallback(_nativeEventCallback);
+    _observedService = native;
+    native?.addNativeEventCallback(_nativeEventCallback);
+  }
+
   void _initConnectivityListener() {
     _connectivitySubscription = Connectivity().onConnectivityChanged.listen((
       results,
@@ -104,6 +124,10 @@ class _SmartAutoStopManagerState extends ConsumerState<SmartAutoStopManager> {
   }
 
   void _onSettingsChanged() {
+    if (system.isAndroid && androidBackend.isRoot) {
+      unawaited(_syncRootSettings());
+      return;
+    }
     if (system.isAndroid) {
       _requestServiceCheck();
       return;
@@ -121,7 +145,17 @@ class _SmartAutoStopManagerState extends ConsumerState<SmartAutoStopManager> {
     _checkCurrentNetwork();
   }
 
+  Future<void> _syncRootSettings() async {
+    try {
+      await globalState.appController.syncRootServiceSettings();
+    } catch (error) {
+      commonPrint.warn('Root settings sync failed: $error', module: 'AutoStop');
+      if (mounted) globalState.showNotifier(error.toString());
+    }
+  }
+
   Future<void> _requestServiceCheck() async {
+    if (ref.read(androidRootSelectedProvider)) return;
     try {
       await globalState.appController.savePreferences();
       await service?.requestSmartAutoStopCheck();
@@ -239,7 +273,7 @@ class _SmartAutoStopManagerState extends ConsumerState<SmartAutoStopManager> {
   @override
   void dispose() {
     _connectivitySubscription?.cancel();
-    service?.removeNativeEventCallback(_nativeEventCallback);
+    _observedService?.removeNativeEventCallback(_nativeEventCallback);
     super.dispose();
   }
 

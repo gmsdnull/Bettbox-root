@@ -21,6 +21,7 @@ import com.appshub.bettbox.extensions.getIpv6RouteAddress
 import com.appshub.bettbox.extensions.toCIDR
 import com.appshub.bettbox.models.AccessControlMode
 import com.appshub.bettbox.models.VpnOptions
+import com.appshub.bettbox.plugins.AndroidBackendState
 import com.appshub.bettbox.plugins.ServicePlugin
 import com.appshub.bettbox.plugins.VpnPlugin
 import com.appshub.bettbox.R
@@ -58,6 +59,10 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
 
     override fun onCreate() {
         super.onCreate()
+        if (AndroidBackendState.blocksVpn(this)) {
+            stopSelf()
+            return
+        }
         GlobalState.initServiceEngine()
 
         unlockReceiver = object : BroadcastReceiver() {
@@ -100,6 +105,7 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
     }
 
     override suspend fun start(options: VpnOptions): Int = with(Builder()) {
+        if (AndroidBackendState.blocksVpn(this@BettboxVpnService)) return@with -1
         options.ipv4Address.takeIf { it.isNotEmpty() }?.let { ipv4 ->
             val cidr = ipv4.toCIDR()
             addAddress(cidr.address, cidr.prefixLength)
@@ -175,6 +181,10 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (AndroidBackendState.blocksVpn(this)) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.action == "UPDATE_NOTIFICATION_SPEED") {
             val profileName = intent.getStringExtra("profileName") ?: ""
             val speedInfo = intent.getStringExtra("speedInfo") ?: ""
@@ -313,6 +323,7 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (AndroidBackendState.blocksVpn(this)) return
         if (level == 10 || level == 15 || level >= 40) {
             GlobalState.getCurrentVPNPlugin()?.requestGc()
             GlobalState.notifyLowMemory()
@@ -334,6 +345,7 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
     }
 
     override fun onBind(intent: Intent?): IBinder? {
+        if (AndroidBackendState.blocksVpn(this)) return null
         if (intent?.action == VpnService.SERVICE_INTERFACE) {
             return super.onBind(intent)
         }
@@ -346,6 +358,10 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
     }
 
     override fun onRevoke() {
+        if (AndroidBackendState.blocksVpn(this)) {
+            super.onRevoke()
+            return
+        }
         ServicePlugin.appWarn(TAG, "VPN revoked by system")
         runCatching {
             VpnPlugin.handleStop()

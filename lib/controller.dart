@@ -6,6 +6,9 @@ import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
 import 'package:bett_box/clash/clash.dart';
+import 'package:bett_box/clash/root_backend.dart';
+import 'package:bett_box/clash/root_client.dart';
+import 'package:bett_box/clash/root_config.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/helper/helper.dart';
 
@@ -38,6 +41,8 @@ import 'models/models.dart';
 import 'views/profiles/override_profile.dart';
 import 'views/proxies/common.dart' show cancelDelayTests, delayTest;
 
+part 'controller_root.dart';
+
 class AppController {
   int? lastProfileModified;
 
@@ -48,6 +53,10 @@ class AppController {
   Timer? _wakelockSyncTimer;
   final List<Log> _pendingLogs = [];
   Completer<void>? _exitLock;
+  bool _observingRoot = false;
+  RootStatus? _observedRootStatus;
+  vpn_service.NativeEventCallback? _vpnEventCallback;
+  vpn_service.Service? _vpnEventSource;
   final Lock _coreLifecycleLock = Lock(reentrant: true);
   int _backgroundLoadVersion = 0;
 
@@ -170,6 +179,10 @@ class AppController {
     bool setupConfig = true,
     bool refreshData = true,
   }) async {
+    if (androidBackend.isRoot) {
+      await _restartRootCore(setupConfig: setupConfig);
+      return;
+    }
     commonPrint.log('Restarting core');
     _invalidateCoreReads();
     _cancelDelayTests();
@@ -209,7 +222,11 @@ class AppController {
   }
 
   Future<void> updateStatus(bool isStart) {
-    return _coreLifecycleLock.synchronized(() => _updateStatus(isStart));
+    if (androidBackend.switching) return Future.value();
+    if (androidBackend.isRoot) return setRootRunning(isStart);
+    return _coreLifecycleLock.synchronized(() async {
+      if (!androidBackend.isRoot) await _updateStatus(isStart);
+    });
   }
 
   Future<void> _updateStatus(bool isStart) async {
@@ -377,6 +394,7 @@ class AppController {
   }
 
   Future<bool> _setupCoreConfig({bool? enableTun}) async {
+    if (androidBackend.isRoot) return _setupRootConfigFromApp();
     final currentProfile = _ref.read(currentProfileProvider);
     if (currentProfile == null) {
       return false;
@@ -477,21 +495,29 @@ class AppController {
   }
 
   String? _speedNotificationProfileToSync() {
-    if (!system.isAndroid ||
+    if (androidBackend.isRoot ||
+        !system.isAndroid ||
         !globalState.isScreenOn ||
         !_ref.read(vpnSettingProvider).networkSpeedNotification) {
       return null;
     }
-    final currentProfileId = _ref.read(currentProfileIdProvider);
-    final profiles = _ref.read(profilesProvider);
-    final profile = profiles.where((e) => e.id == currentProfileId).firstOrNull;
-    final profileName = profile?.label ?? 'Bettbox';
-    final needsSync =
-        vpn_service.service?.needsSpeedNotificationSync(profileName) ?? false;
-    return needsSync ? profileName : null;
+    final profileName =
+        _ref
+            .read(profilesProvider)
+            .getProfile(_ref.read(currentProfileIdProvider))
+            ?.label ??
+        'Bettbox';
+    final notificationService = vpn_service.service;
+    return notificationService?.needsSpeedNotificationSync(profileName) == true
+        ? profileName
+        : null;
   }
 
   Future<void> updateTraffic() async {
+    if (androidBackend.isRoot &&
+        !clashCore.supportsAction(ActionMethod.getTrafficSnapshot)) {
+      return;
+    }
     final shouldUpdateDashboard = await _shouldUpdateDashboardTick();
     final speedNotificationProfile = _speedNotificationProfileToSync();
     final enableTraySpeed =
@@ -517,7 +543,8 @@ class AppController {
     }
 
     if (speedNotificationProfile != null) {
-      await vpn_service.service?.updateNotificationSpeed(
+      final notificationService = vpn_service.service;
+      await notificationService?.updateNotificationSpeed(
         speedNotificationProfile,
         traffic.toString(),
       );
@@ -548,7 +575,9 @@ class AppController {
   }
 
   Future<void> updateProviders() async {
+    final generation = _coreGeneration;
     final providers = await _loadProviders();
+    if (generation != _coreGeneration) return;
     _syncProviderSubscriptions(providers);
     _scheduleExpandedUpdate(providers);
     if (listEquals(_ref.read(providersProvider), providers)) return;
@@ -563,10 +592,23 @@ class AppController {
 
   Profile? get _loadedProfile => _ref
       .read(profilesProvider)
-      .getProfile(_loadedProfileId ?? _ref.read(currentProfileIdProvider));
+      .getProfile(
+        androidBackend.isRoot
+            ? androidBackend.status?.profileId ?? ''
+            : _loadedProfileId ?? _ref.read(currentProfileIdProvider),
+      );
 
   Future<List<ExternalProvider>> _loadProviders() async {
-    final providers = await clashCore.getExternalProviders();
+    final List<ExternalProvider> providers;
+    if (androidBackend.isRoot) {
+      if ((androidBackend.status?.revision ?? 0) == 0 ||
+          !clashCore.supportsAction(ActionMethod.getExternalProviders)) {
+        return [];
+      }
+      providers = await clashCore.getExternalProviders();
+    } else {
+      providers = await clashCore.getExternalProviders();
+    }
     final profile = _loadedProfile;
     if (profile == null || !profile.runsManagedScript) return providers;
     final file = File(
@@ -624,6 +666,7 @@ class AppController {
   void _scheduleExpandedUpdate(List<ExternalProvider> providers) {
     _expandedUpdateTimer?.cancel();
     _expandedUpdateTimer = null;
+    if (androidBackend.isRoot && _loadedProfile == null) return;
     final due = providers
         .map(_expandedDueAt)
         .nonNulls
@@ -648,6 +691,7 @@ class AppController {
 
   Future<void> _autoUpdateExpandedProviders() async {
     _expandedUpdateTimer = null;
+    if (androidBackend.isRoot && _loadedProfile == null) return;
     if (!system.isDesktop && globalState.backgroundMode.value) return;
     final deadline = DateTime.now().add(const Duration(seconds: 30));
     final providers = _ref.read(providersProvider);
@@ -728,6 +772,12 @@ class AppController {
           .read(profilesProvider.notifier)
           .setProfile(newProfile.copyWith(isUpdating: false));
       if (profile.id != _ref.read(currentProfileIdProvider)) return;
+      // A background update must not replace a different configuration owned
+      // by the independent Root daemon merely because the app has it selected.
+      if (androidBackend.isRoot &&
+          androidBackend.status?.profileId != profile.id) {
+        return;
+      }
       if (modified != null && modified == await profile.profileLastModified) {
         return;
       }
@@ -1190,6 +1240,10 @@ class AppController {
   }
 
   Future<void> _updateClashConfig() async {
+    if (androidBackend.isRoot) {
+      await _setupRootConfigFromApp(onlyCurrent: true);
+      return;
+    }
     await _initCore();
     if (await vpn_service.service?.isSmartStopped() ?? false) {
       await vpn_service.service?.resumeCore();
@@ -1290,6 +1344,10 @@ class AppController {
 
   Future<void> handleChangeProfile({bool hardRestart = false}) {
     return _coreLifecycleLock.synchronized(() async {
+      if (androidBackend.isRoot) {
+        await _handleRootProfileChange(hardRestart: hardRestart);
+        return;
+      }
       if (hardRestart) {
         _ref.read(isRestartingCoreProvider.notifier).value = true;
         try {
@@ -1437,6 +1495,10 @@ class AppController {
   }
 
   Future<void> _updateGroups() async {
+    if (androidBackend.isRoot) {
+      await _updateRootGroups();
+      return;
+    }
     if (_isUpdatingGroups) {
       commonPrint.debug('Update groups busy, skipped');
       return;
@@ -1590,6 +1652,10 @@ class AppController {
     required String groupName,
     required String proxyName,
   }) async {
+    if (androidBackend.isRoot) {
+      await _changeRootProxy(groupName, proxyName);
+      return;
+    }
     await clashCore.changeProxy(
       ChangeProxyParams(groupName: groupName, proxyName: proxyName),
     );
@@ -1664,6 +1730,7 @@ class AppController {
     final exitLock = Completer<void>();
     _exitLock = exitLock;
     globalState.isExiting = true;
+    if (system.isAndroid) androidBackend.setForeground(false);
 
     try {
       if (system.isDesktop) {
@@ -1825,7 +1892,7 @@ class AppController {
       _setAppUpdate(AppUpdate(tagName: update.tagName));
       return downloadAppUpdate();
     }
-    if (globalState.isStart) {
+    if (globalState.isStart && !androidBackend.isRoot) {
       final res = await globalState.showMessage(
         title: appLocalizations.updateTip,
         message: TextSpan(
@@ -1862,6 +1929,7 @@ class AppController {
   Future<void> resumeAfterInstall() async {
     if (!_resumeAfterInstall) return;
     _resumeAfterInstall = false;
+    if (androidBackend.isRoot) return;
     await updateStatus(true);
   }
 
@@ -1949,6 +2017,7 @@ class AppController {
   Future<void>? _initCoreFuture;
 
   Future<void> _initCore() {
+    if (androidBackend.isRoot) return Future.value();
     return _initCoreFuture ??= () async {
       try {
         if (!await _waitForCoreConnection()) {
@@ -2034,27 +2103,8 @@ class AppController {
       commonPrint.error(details.exceptionAsString(), module: 'UI');
     };
 
-    vpn_service.service?.addNativeEventCallback((method, arguments) async {
-      if (method == 'log') {
-        final data = arguments as Map? ?? const {};
-        final message = '${data['message'] ?? ''}';
-        if (data['level'] == 'error') {
-          commonPrint.error(message, module: 'VPN');
-        } else {
-          commonPrint.warn(message, module: 'VPN');
-        }
-      } else if (method == 'vpnStartFailed') {
-        globalState.showNotifier('Failed, Please try again later');
-        await updateStatus(false);
-      } else if (method == 'runStateChanged') {
-        final state = arguments as String?;
-        if (state == 'STOP' && globalState.isStart) {
-          await updateStatus(false);
-        }
-      } else if (method == 'screenStateChanged') {
-        await globalState.handleScreenStateChanged(arguments as bool? ?? true);
-      }
-    });
+    _observeAndroidBackend();
+    _registerVpnEvents();
 
     try {
       final wakelockEnabled = await WakelockPlus.enabled;
@@ -2069,18 +2119,20 @@ class AppController {
 
     await updateTray(true);
 
-    await _initCore();
-    try {
-      await _initStatus();
-    } catch (e) {
-      commonPrint.warn('Init status failed, applying profile: $e');
+    if (!androidBackend.isRoot) {
+      await _initCore();
       try {
-        await applyProfile(silence: true);
-      } catch (_) {}
-    }
+        await _initStatus();
+      } catch (e) {
+        commonPrint.warn('Init status failed, applying profile: $e');
+        try {
+          await applyProfile(silence: true);
+        } catch (_) {}
+      }
 
-    await updateGroups();
-    unawaited(checkManagedScriptVersionUpgrade());
+      await updateGroups();
+      unawaited(checkManagedScriptVersionUpgrade());
+    }
 
     unawaited(
       autoLaunch?.updateStatus(_ref.read(appSettingProvider).autoLaunch),
@@ -2131,6 +2183,13 @@ class AppController {
   }
 
   Future<void> restartAndroidApp() async {
+    if (androidBackend.isRoot) {
+      androidBackend.setForeground(false);
+      await savePreferences();
+      final result = await Restart.restartApp(forceKill: true);
+      if (!result.success) _observeAndroidBackend();
+      return;
+    }
     final isSmartStopped = await vpn_service.service?.isSmartStopped() ?? false;
     final wasRunning =
         isSmartStopped ||
@@ -2550,6 +2609,7 @@ class AppController {
   }
 
   void updateCurrentSelectedMap(String groupName, String proxyName) {
+    if (androidBackend.isRoot) return;
     final currentProfile = _ref.read(currentProfileProvider);
     if (currentProfile != null &&
         currentProfile.selectedMap[groupName] != proxyName) {
@@ -2572,6 +2632,10 @@ class AppController {
   }
 
   void changeMode(Mode mode) {
+    if (androidBackend.isRoot) {
+      unawaited(_changeRootMode(mode));
+      return;
+    }
     _lastModeChangeTime = DateTime.now();
     _ref
         .read(patchClashConfigProvider.notifier)

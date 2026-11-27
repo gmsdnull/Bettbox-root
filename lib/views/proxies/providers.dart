@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bett_box/clash/clash.dart';
+import 'package:bett_box/clash/root_backend.dart';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/models/common.dart';
 import 'package:bett_box/models/config.dart';
@@ -265,7 +266,10 @@ class ProviderItem extends StatelessWidget {
   Future<void> _handleSideLoadProvider() async {
     await globalState.appController.safeRun<void>(() async {
       final platformFile = await picker.pickerFile();
-      if (platformFile == null || provider.path == null) return;
+      if (platformFile == null ||
+          (!androidBackend.isRoot && provider.path == null)) {
+        return;
+      }
       final bytes = await platformFile.readAsBytes();
       if (bytes.isEmpty) return;
       if (provider.expanded) {
@@ -276,8 +280,10 @@ class ProviderItem extends StatelessWidget {
         if (message.isNotEmpty) throw message;
         return;
       }
-      final file = await File(provider.path!).create(recursive: true);
-      await file.writeAsBytes(bytes);
+      if (!androidBackend.isRoot) {
+        final file = await File(provider.path!).create(recursive: true);
+        await file.writeAsBytes(bytes);
+      }
       final providerName = provider.name;
       var message = await clashCore.sideLoadExternalProvider(
         providerName: providerName,
@@ -300,7 +306,10 @@ class ProviderItem extends StatelessWidget {
       () async {
         final path = provider.path;
         String content = '';
-        if (path != null && path.isNotEmpty && !path.endsWith('.mrs')) {
+        if (!androidBackend.isRoot &&
+            path != null &&
+            path.isNotEmpty &&
+            !path.endsWith('.mrs')) {
           final file = File(path);
           if (await file.exists()) {
             try {

@@ -1,10 +1,12 @@
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/enum/enum.dart';
-import 'package:bett_box/providers/config.dart';
+import 'package:bett_box/providers/providers.dart';
 import 'package:bett_box/state.dart';
 import 'package:bett_box/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'android_backend.dart';
 
 class UsageItem extends ConsumerWidget {
   const UsageItem({super.key});
@@ -36,6 +38,14 @@ class AutoLaunchItem extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(androidRootSelectedProvider)) {
+      return ListItem(
+        title: Text(appLocalizations.autoLaunch),
+        subtitle: const Text(
+          'Root 后台的开机恢复由部署方式管理；App 自启依赖已授权 Root 与系统启动条件，重启后请确认运行状态。',
+        ),
+      );
+    }
     final autoLaunch = ref.watch(
       appSettingProvider.select((state) => state.autoLaunch),
     );
@@ -82,6 +92,14 @@ class AutoRunItem extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(androidRootSelectedProvider)) {
+      return ListItem(
+        title: Text(appLocalizations.autoRun),
+        subtitle: const Text(
+          'Root 后台按保存的运行意图尝试恢复；App 自启依赖已授权 Root 与系统启动条件，无需通过 Android VPN 服务自动启动。',
+        ),
+      );
+    }
     final autoRun = ref.watch(
       appSettingProvider.select((state) => state.autoRun),
     );
@@ -628,10 +646,11 @@ class ApplicationSettingView extends ConsumerWidget {
       appSettingProvider.select((state) => state.autoCheckUpdate),
     );
     List<Widget> items = [
-      AutoLaunchItem(),
-      if (system.isDesktop) ...[SilentLaunchItem()],
-      AutoRunItem(),
-      if (system.isAndroid) ...[HiddenItem()],
+      if (system.isAndroid) const AndroidBackendPanel(),
+      const AutoLaunchItem(),
+      if (system.isDesktop) const SilentLaunchItem(),
+      const AutoRunItem(),
+      if (system.isAndroid) const HiddenItem(),
       if (system.isDesktop) ...[
         if (system.isWindows || system.isLinux) const AlwaysShowTitleBarItem(),
       ],
@@ -639,7 +658,7 @@ class ApplicationSettingView extends ConsumerWidget {
       if (system.isDesktop) const SidebarFlyoutItem(),
       if (system.isAndroid) const NavBarHapticFeedbackItem(),
       if (system.isMacOS) const KeepDockIconItem(),
-      UsageItem(),
+      const UsageItem(),
       AutoCheckUpdateItem(),
       if (autoCheckUpdate && appUpdater.isSupported)
         const AutoDownloadUpdateItem(),

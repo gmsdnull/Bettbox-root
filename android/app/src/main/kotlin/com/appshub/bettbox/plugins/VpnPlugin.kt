@@ -46,6 +46,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock as withStartLock
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
@@ -89,6 +91,7 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     private var bindTimeoutJob: Job? = null
+    private val establishmentLock = Mutex()
     private val attachedMessengers = Collections.newSetFromMap(ConcurrentHashMap<BinaryMessenger, Boolean>())
     private val channelMap = ConcurrentHashMap<BinaryMessenger, MethodChannel>()
     private val activeChannels = CopyOnWriteArrayList<MethodChannel>()
@@ -96,6 +99,12 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(className: ComponentName, service: IBinder) {
+            if (AndroidBackendState.blocksVpn()) {
+                runCatching { BettboxApplication.getAppContext().unbindService(this) }
+                isBind = false
+                isBinding.set(false)
+                return
+            }
             bindTimeoutJob?.cancel()
             bindTimeoutJob = null
             isBind = true
@@ -362,6 +371,7 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     fun handleStart(options: VpnOptions): Boolean {
+        if (AndroidBackendState.blocksVpn()) return false
         onUpdateNetwork()
         if (options.enable != this.options?.enable) {
             this.bettBoxService = null
@@ -392,6 +402,7 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     fun notifyScreenStateChanged(isOn: Boolean) {
+        if (AndroidBackendState.blocksVpn()) return
         Core.screenStateChanged(isOn)
         invokeDart("screenStateChanged", isOn)
         ServicePlugin.notifyScreenStateChanged(isOn)
@@ -524,6 +535,7 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     private fun handleQuickResponse() {
+        if (AndroidBackendState.blocksVpn()) return
         if (GlobalState.currentRunState != RunState.START) return
         if (defaultNetworkChangedAt <= maxOf(tunStartedAt, quickResponseAt)) return
         quickResponseAt = SystemClock.elapsedRealtime()
@@ -548,6 +560,7 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
     
     private suspend fun startForeground() {
+        if (AndroidBackendState.blocksVpn()) return
         val shouldUpdate = GlobalState.runLock.withLock {
             GlobalState.currentRunState == RunState.START || GlobalState.isSmartStopped
         }
@@ -562,6 +575,7 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     fun handleUpdateNotificationSpeed(profileName: String, speedInfo: String) {
+        if (AndroidBackendState.blocksVpn()) return
         if (profileName != GlobalState.currentProfileName ||
             !GlobalState.isSpeedNotificationEnabled
         ) {
@@ -650,6 +664,7 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     private fun handleStartService() {
+        if (AndroidBackendState.blocksVpn()) return
         if (GlobalState.isCurrentlyStopping()) {
             android.util.Log.w("VpnPlugin", "VPN is in stopping state, delay start request")
             scope.launch {
@@ -690,6 +705,7 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 val currentOptions = options
                 var wasSmartStopped = false
                 val startAllowed = GlobalState.runLock.withLock {
+                    if (AndroidBackendState.blocksVpn()) return@withLock false
                     if (GlobalState.currentRunState == RunState.START) {
                         android.util.Log.d("VpnPlugin", "Service already running, refreshing notification")
                         scope.launch { startForeground() }
@@ -723,6 +739,16 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     private suspend fun performStartCore(
+        currentOptions: VpnOptions,
+        retry: Boolean,
+        notifyOnFailure: Boolean
+    ) = establishmentLock.withStartLock {
+        if (AndroidBackendState.blocksVpn() || options !== currentOptions ||
+            GlobalState.currentRunState != RunState.START) return@withStartLock
+        performStartCoreLocked(currentOptions, retry, notifyOnFailure)
+    }
+
+    private suspend fun performStartCoreLocked(
         currentOptions: VpnOptions,
         retry: Boolean,
         notifyOnFailure: Boolean
@@ -800,6 +826,7 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     private fun startStickyService() {
         GlobalState.runLock.withLock {
+            if (AndroidBackendState.blocksVpn()) return
             if (GlobalState.currentRunState != RunState.START) return
             if (bettBoxService !is BettboxVpnService) return
             val context = BettboxApplication.getAppContext()
@@ -852,7 +879,22 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         ""
     }
 
+    // Gate admission before taking the lock, then drain any in-flight TUN startup.
+    internal suspend fun quiesceForRoot(): Boolean = establishmentLock.withStartLock {
+        if (!AndroidBackendState.blocksVpn()) return@withStartLock false
+        if (GlobalState.isServiceEngineRunning() || bettBoxService != null || isBind ||
+            isBinding.get() || GlobalState.isSmartStopped || GlobalState.currentRunState != RunState.STOP) {
+            handleStop(force = true)
+        }
+        options = null
+        GlobalState.runLock.withLock {
+            !isBind && !isBinding.get() && bettBoxService == null &&
+                !GlobalState.isSmartStopped && GlobalState.currentRunState == RunState.STOP
+        }
+    }
+
     fun handleStop(force: Boolean = false) {
+        if (!force && AndroidBackendState.blocksVpn()) return
         val serviceRef: BaseServiceInterface?
         val wasBound: Boolean
         val shouldForceStop: Boolean
@@ -866,7 +908,10 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 ServicePlugin.notifyRunStateChanged(RunState.STOP)
             }
             serviceRef = bettBoxService
-            wasBound = isBind
+            val wasBinding = isBinding.getAndSet(false)
+            wasBound = isBind || wasBinding
+            bindTimeoutJob?.cancel()
+            bindTimeoutJob = null
             shouldForceStop = force || bettBoxService == null
         }
 
@@ -909,6 +954,7 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     fun handleSmartStop() {
+        if (AndroidBackendState.blocksVpn()) return
         GlobalState.runLock.withLock {
             if (GlobalState.currentRunState == RunState.STOP) return
             GlobalState.updateRunState(RunState.STOP)
@@ -930,8 +976,10 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     fun handleSmartResume(options: VpnOptions): Boolean {
+        if (AndroidBackendState.blocksVpn()) return false
         scope.launch {
             val startAllowed = GlobalState.runLock.withLock {
+                if (AndroidBackendState.blocksVpn()) return@withLock false
                 if (GlobalState.currentRunState == RunState.START) return@withLock false
                 GlobalState.isSmartStopped = false
                 this@VpnPlugin.options = options
@@ -959,10 +1007,17 @@ data object VpnPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     fun resumeCore() {
+        if (AndroidBackendState.blocksVpn()) return
         Core.suspended(false)
     }
 
     private fun bindService() {
+        GlobalState.runLock.withLock {
+            if (!AndroidBackendState.blocksVpn()) bindServiceLocked()
+        }
+    }
+
+    private fun bindServiceLocked() {
         if (!isBinding.compareAndSet(false, true)) return
 
         bindTimeoutJob?.cancel()

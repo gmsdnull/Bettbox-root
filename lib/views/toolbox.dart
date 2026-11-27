@@ -1,3 +1,5 @@
+import 'package:bett_box/clash/core.dart';
+import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/pages/pages.dart';
 import 'package:bett_box/providers/providers.dart';
@@ -59,7 +61,7 @@ typedef ToolboxEntry = ({
 });
 
 List<ToolboxEntry> orderedToolboxEntries(List<String> saved) => [
-  for (final tile in _resolveTiles(_buildTools(), saved))
+  for (final tile in _resolveTiles(_availableTools(), saved))
     (
       icon: tile.item.icon,
       color: tile.item.color,
@@ -188,6 +190,24 @@ List<_ToolItem> _buildTools() {
   ];
 }
 
+List<_ToolItem> _availableTools() => _buildTools().where((tool) {
+  final method = switch (tool.id) {
+    'speedTest' => ActionMethod.startSpeedTest,
+    'routeTrace' => ActionMethod.routeTrace,
+    'ipLookup' => ActionMethod.dnsQuery,
+    'mrsLookup' => ActionMethod.mrsLookup,
+    'dnsQuery' => ActionMethod.dnsQuery,
+    'natTest' => ActionMethod.startStunTest,
+    'localPing' => ActionMethod.startLocalPing,
+    'iperf' => ActionMethod.startIperfClient,
+    'ageTool' => ActionMethod.ageCrypt,
+    'connectivity' => ActionMethod.startToolProxy,
+    'trafficStats' => ActionMethod.getTrafficStats,
+    _ => null,
+  };
+  return method != null && clashCore.supportsAction(method);
+}).toList();
+
 class ToolboxView extends ConsumerStatefulWidget {
   const ToolboxView({super.key});
 
@@ -244,11 +264,14 @@ class _ToolboxViewState extends ConsumerState<ToolboxView> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(androidRootSelectedProvider);
+    ref.watch(rootCapabilitiesProvider);
+    final editing = _editing;
     final columns = ref.watch(getProxiesColumnsProvider);
     final saved = ref.watch(
       appSettingProvider.select((state) => state.toolboxTiles),
     );
-    final tiles = _resolveTiles(_buildTools(), saved);
+    final tiles = _resolveTiles(_availableTools(), saved);
     final body = SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       child: Column(
@@ -258,7 +281,7 @@ class _ToolboxViewState extends ConsumerState<ToolboxView> {
             duration: const Duration(milliseconds: 240),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
-            child: _editing
+            child: editing
                 ? Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: ToolNote(
@@ -274,7 +297,7 @@ class _ToolboxViewState extends ConsumerState<ToolboxView> {
           ),
           EditableGrid<_Tile>(
             items: tiles,
-            editing: _editing,
+            editing: editing,
             crossAxisCount: columns,
             crossAxisSpacing: _spacing,
             mainAxisSpacing: _spacing,
@@ -293,7 +316,7 @@ class _ToolboxViewState extends ConsumerState<ToolboxView> {
     );
     return CommonScaffold(
       title: appLocalizations.toolbox,
-      actions: _editing
+      actions: editing
           ? [
               IconButton(
                 tooltip: appLocalizations.reset,
@@ -313,7 +336,7 @@ class _ToolboxViewState extends ConsumerState<ToolboxView> {
                 icon: const AppIcon(Icons.dashboard_customize_outlined),
               ),
             ],
-      body: _editing
+      body: editing
           ? SystemBackBlock(
               child: CommonPopScope(
                 onPop: () {

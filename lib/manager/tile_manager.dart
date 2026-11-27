@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bett_box/clash/root_backend.dart';
 import 'package:bett_box/plugins/tile.dart';
 import 'package:bett_box/state.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,12 +22,14 @@ class _TileContainerState extends State<TileManager> with TileListener {
 
   @override
   void onStart() {
+    if (androidBackend.isRoot || androidBackend.switching) return;
     globalState.appController.updateStatus(true);
     super.onStart();
   }
 
   @override
   Future<void> onStop() async {
+    if (androidBackend.isRoot || androidBackend.switching) return;
     unawaited(globalState.appController.updateStatus(false));
     super.onStop();
   }

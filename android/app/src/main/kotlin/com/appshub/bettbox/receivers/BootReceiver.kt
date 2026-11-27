@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.appshub.bettbox.GlobalState
+import com.appshub.bettbox.plugins.AndroidBackendState
 
 class BootReceiver : BroadcastReceiver() {
     companion object {
@@ -15,6 +16,7 @@ class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        if (AndroidBackendState.blocksVpn(context)) return
 
         Log.d(TAG, "Device boot completed, checking autoLaunch setting")
 
