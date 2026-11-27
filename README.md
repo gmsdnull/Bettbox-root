@@ -1,179 +1,129 @@
-<h4 align="right">
-  <strong>简体中文</strong> | <a href="readme/README_en.md">English</a> | <a href="readme/README_ru.md">Русский</a> | <a href="readme/README_fa.md">فارسی</a> | <a href="readme/README_ja.md">日本語</a> | <a href="readme/README_ko.md">한국어</a>
-</h4>
+# Bettbox Root
 
-<h1 align="center">⚡ Bettbox</h1>
-<p align="center">
-  <strong>Another Better Network Toolbox</strong>
-</p>
+基于 [Bettbox](https://github.com/appshubcc/Bettbox) 与 [Mihomo](https://github.com/MetaCubeX/mihomo) 的 Android 网络分流客户端，重点提供 **无需安装模块的 App Root 模式**。
 
-**Bettbox 是基于 Mihomo 内核的多平台网络分流与 DNS 调试工具。更专注于极致的用户体验，为长期稳定运行而生，轻量省资源，且不收集任何数据。**
+在已取得 Root 权限的设备上，Bettbox 可以直接通过 `su` 部署、启动和管理独立的 `bettboxd` 后台，以 TPROXY 或 TUN 方式接管应用流量，同时保留原有的 Android VPN 模式。
 
-Bettbox 取自 Better Network Toolbox。项目已通过 SignPath 开源基金会的人工审核安全溯源，Windows 版使用 OV 代码签名证书。
+> 本仓库是 Bettbox 的个人维护分支，当前开发重点是 Android App Root。仓库保留上游多平台代码，但这里的 Root 使用方式和构建说明仅适用于本分支；本分支构建不代表上游官方发行版，也不继承上游的签名或审核背书。
 
-[![Latest Release](https://img.shields.io/github/v/release/appshubcc/Bettbox?style=for-the-badge&logo=github&color=238636&label=Release)](https://github.com/appshubcc/Bettbox/releases/latest) [![Core](https://img.shields.io/github/v/release/MetaCubeX/mihomo?style=for-the-badge&logo=go&logoColor=white&color=8A2BE2&label=Mihomo)](https://github.com/MetaCubeX/mihomo/releases/latest)
+## 主要功能
 
-<p align="center">
-  <img src="snapshots/home.jpg" alt="Bettbox" />
-</p>
+- **App 自主管理 Root 后台**：APK 内置双架构后台程序、网络脚本和规则数据，可在 App 内部署、更新、修复与卸载，无需刷入 Bettbox 模块，部署后无需重启设备。
+- **VPN / Root 切换**：保留 Android VPN 后端，切换前确认旧后端已停止，避免两种后端同时接管流量。
+- **TPROXY / TUN 接管**：Root 模式支持切换两种接管方式，不占用 Android 的 `VpnService` 通道。
+- **沿用配置管理界面**：导入订阅或 Mihomo YAML，管理节点、策略组、规则与覆写，并向 Root 后台提交配置。
+- **独立网络设置**：Root 模式提供私有网络绕过、TUN MTU、协议栈及应用允许/拒绝名单，不直接套用 VPN 的网络参数。
+- **运行状态与诊断**：在 App 中查看 Root 内核及网络接管状态、连接、流量与日志，并使用节点测速等功能。
+- **独立后台生命周期**：退出 App 界面后，Root 后台可以继续运行；重新打开 App 时连接已有后台，保留其已生效配置。
+- **部署与配置校验**：部署时校验内置文件的 SHA-256；配置应用失败时尝试恢复上一修订与接管状态。
 
----
-### ✈️ Telegram 社区交流
+## VPN 与 Root 有什么区别？
 
-[![Telegram Group](https://img.shields.io/badge/Bettbox-Chat-2CA5E0?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/bettbox_chat) [![Telegram Channel](https://img.shields.io/badge/Bettbox-Channel-2CA5E0?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/appshub_channel)
+| 项目 | Android VPN 模式 | App Root 模式 |
+| --- | --- | --- |
+| 权限 | Android VPN 授权 | 为 Bettbox 授予 `su` 权限 |
+| 运行方式 | `VpnService` 与 App 内核 | 独立的 `bettboxd` 后台 |
+| Android VPN 通道 | 占用 | 不占用 |
+| 流量接管 | Android VPN 虚拟网络 | Root TPROXY 或 TUN |
+| Bettbox Root 模块 | 不需要 | 不需要 |
 
----
-## 🚀 核心特性
+Root 管理器仅用于授予 `su` 权限。使用 Magisk、KernelSU 或 APatch，并不意味着需要额外安装 Bettbox 模块；实际能否接管流量还取决于设备内核、ROM 与 SELinux 限制。
 
-* **开箱即用**：权限引导、TUN 与托管分流模式均已预置，安装后即可使用。
-* **轻量畅快**：移动端低功耗，桌面端后台占用低，界面动画流畅。
-* **安全可信**：内核跟随 Mihomo 主线，各平台只申请最小权限。
-* **稳定容错**：优化多平台极端网络环境下的边界问题，配置双重校验，适合长期运行。
-* **架构优化**：桌面端原生支持 ARM64，持续维护面向旧设备的 Compatible 兼容版。
-* **智能守护**：多平台智能启停，适配移动端 Doze 休眠，桌面端多平台托盘快捷控制。
-* **可视化设置**：参数可视化调节，改动即时生效，小白用户无需手动改写配置。
-* **首页小组件**：内置多款设计精良的 Widget 小组件，首页可掌控全局运行状态。
-* **全能工具箱**：内置专业级别网络与 DNS 分流调试工具，网络状况一目了然。
-* **个性化定制**：多套类 MD 色彩主题，可自定义图标与标题，甚至 30 种测速动效。
-* **生态与扩展**：外置 JS 覆写脚本可适配图形界面，高性能 Code-forge 编辑器。
-* **零隐私风险**：代码开源、无广告，CI/CD 全自动且公开可审计，无后台数据收集。
-* **社区导向**：认真对待社区反馈，与活跃用户社群共同进化，积极响应高质量 Issue。
+## 快速开始
 
----
-## 🛠️ 安装与下载
+### 环境要求
 
-请前往 **[[Releases]](https://github.com/appshubcc/Bettbox/releases)** 页面下载最新适合您平台和系统的安装包：
+- Android 7.0 / API 24 及以上。
+- `arm64-v8a` 或 `x86_64` 设备；当前 App Root 构建不包含 32 位 ABI。
+- 使用 Root 模式时，需要可工作的 `su`，并在 Root 管理器中明确授权 Bettbox。
+- 自行准备订阅或兼容的 Mihomo YAML；本项目不提供代理节点或订阅服务。
 
-* **桌面端支持**: 
-  * **Windows 8.1+:** (x64 / arm64)
-  * **Linux Kernel 5.4+:** (x64 / arm64)
-  * **macOS 12.0+:** (Intel / Apple Silicon)
-* **移动端及其他**: 
-  * **Android 7.0+:** (ARMv8 / ARMv7 / x86_64 / Universal) 
-  * **Android TV:** 完整大屏适配，可选 ARMv7 32位版本
-  * **鸿蒙 NEXT:** 可配合 [[卓易通]](https://harmonyos.cool/android-app) 稳定使用
+### 部署与启动
 
-**Linux社区维护包:**<br>
-* **ArchLinux:** <code>yay -S bettbox-bin</code> 或 <code>paru -S bettbox-bin</code> (由 [lyj404](https://github.com/lyj404/bettbox-aur) 维护)<br>
-* **AMD64=v1 (兼容版):** <code>yay -S bettbox-compatible-bin</code> 或 <code>paru -S bettbox-compatible-bin</code> (由 [VillagerTom](https://github.com/VillagerTom) 维护)
+1. 安装本分支构建的 `Bettbox-Android-<版本>-app-root-debug.apk`，并导入自己的订阅或配置。
+2. 在 Root 管理器中为 Bettbox 授予 Root 权限。使用 KernelSU 时，请先在其管理器中手动授权。
+3. 打开 Bettbox「设置 → 应用 → Android 连接方式」，点击「部署 App Root 服务」并确认。
+4. 部署成功后，打开「启用 Root 模式」，点击「已授权，连接服务」，确认后台已连接。
+5. 返回首页，通过原有启动开关启动 Root 内核，检查配置、内核与网络接管状态。Root 接管方式可在网络设置中选择 TPROXY 或 TUN。
 
----
-## 💡 常见问题
+首次部署无需重启设备。完整的部署、更新、修复与卸载说明见 [App Root 管理指南](docs/App-Root-管理.md)。
 
-1. **安装环境与兼容版本**：
-   - 安卓端设备请检查是否授予了充足的后台运行权限，系统需满足 Android 7.0+。
-   - 桌面端老旧硬件请根据 CPU 指令集架构选择对应的 Compatible 兼容版本。
-   - 安全相关：Bettbox 全流程开源透明，代码已通过 SignPath 权威安全审计，零隐私收集。
+### 配置与覆写
 
-2. **桌面端权限与 TUN**：
-   - Windows 端管理员权限安装包已内置处理，日常使用无需手动再次授权。
-   - macOS / Linux 开启 TUN 虚拟网卡时，请在系统提示时输入正确的系统密码以完成授权。
-   - 如遇其他报错，请先确认后台没有其他代理工具冲突占用端口，并附带 Debug 日志提交反馈。
+- 原始订阅或 YAML 是配置来源；启用覆写后，App 会将对应覆写内容参与配置合成。
+- **关闭「启用覆写」表示不应用该项覆写，仍按原配置中的规则分流，不等于强制直连。**
+- 「规则 / 全局 / 直连」是内核出站模式，与是否启用覆写是不同设置。
+- 修改覆写后，需要保存并成功应用到当前后台，才能确认运行中的配置已更新；无需重启设备。
+- Root 模式的接管方式、MTU、协议栈等由 Root 独立设置管理，不能只靠修改订阅中的 `tun:` 段控制。
 
-3. **macOS 首次安装指南**：
-   - 根据平台 (Intel / Apple Silicon) 下载并打开 `.dmg` 安装包，将 Bettbox 图标拖入 Applications 文件夹。
-   - **避开系统安全拦截**（[当前暂未购买 Apple 商业开发者证书](https://support.apple.com/en-us/102445)）：
-     - **推荐**：在“访达 - 应用程序”中，**右键点击 Bettbox 图标选择“打开”**，在系统弹窗中确认点击“打开”即可。
-     - **备选**：若被阻止，可前往系统“设置 -> 隐私与安全性”，找到 Bettbox 点击“仍要打开”。
-   - 首次开启 TUN 模式时，系统会提示密码授权，请输入密码允许创建虚拟网络接口。
+## 使用须知
 
-4. **订阅导入与排障**：
-   - 若导入失败，请优先在服务商后台重置订阅链接后重新尝试。
-   - 如持续异常，请先向节点服务商核对节点格式，确认属客户端问题可随时提交 Issue。
+- **退出界面不等于停止代理**：需要停止时，请使用首页开关，并确认 Root 内核和网络接管已停止。
+- **设备重启后需重新连接**：当前 App Root 后台不依赖模块开机自启。重启后打开 Bettbox，点击「已授权，连接服务」重新启动或连接后台，并确认运行状态。
+- **避免接管冲突**：运行前先停止其他 VPN 或透明代理。如果装过旧版 Bettbox 模块，请自行停用或卸载；App 不会代为操作旧模块。
+- **Private DNS**：系统使用严格的私人 DNS（指定主机名）时，Root 接管会拒绝启动。请自行选择「自动」或「关闭」后重试，App 不会替你修改该设置。
+- **应用分流的 DNS 边界**：共享 UID 的应用一起生效；启用应用允许/拒绝名单时，共享系统 DNS 会保守直连，可能绕过内核 DNS 规则。不要据此认定所有应用的 DNS 都经过代理。
+- **覆盖范围**：当前透明接管主要处理应用 TCP/UDP。热点转发、ICMP 等不属于当前接管范围；多用户、工作资料和不同 ROM 的兼容性需在实际设备验证。
+- **签名与共存**：下述构建脚本输出 debug 签名 APK，应用 ID 为 `com.appshub.bettbox.debug`，可与上游正式包并存；两者应避免同时接管网络。若已有相同应用 ID、不同签名的安装包，请先备份数据并确认迁移方式。
 
----
-## 💻 开发构建与 UI 适配
+## 从源码构建
 
-以 Windows 平台构建为例：
+### 工具链
 
-* 系统需求：Windows 10 及以上
-* 依赖环境：Git, Visual Studio, Flutter 3.47.x, Golang, Inno Setup, Rust
-```bash
-* flutter pub get (获取相关依赖)
-* dart .\setup.dart windows --arch amd64 --out core (仅构建Core核心)
-* dart .\setup.dart windows --arch amd64 --out app --compatible (可选兼容版本)
-* 构建完成后，最终产物位于 `dist/` 目录
+准备以下环境，并将 `python`、`go`、`flutter`、`cargo` 加入 `PATH`：
+
+- Python 3.10+。
+- Flutter SDK，需满足 [pubspec.yaml](pubspec.yaml) 中的 Dart SDK 约束。
+- Go，需满足 [core/go.mod](core/go.mod) 及其依赖的版本要求。
+- JDK 21、Android SDK 36、Build Tools 36.0.0、NDK `28.2.13676358`。
+- Rust / Cargo 及 Android 编译目标；编辑器插件构建还会用到 SDK 34/35 和 CMake 3.22.1。
+- Windows 构建还需 LLVM，并将 `LIBCLANG_PATH` 指向包含 `libclang.dll` 的目录。
+
+设置 `ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）与 `JAVA_HOME`。本分支的构建入口是 [scripts/build_android_root.py](scripts/build_android_root.py)：
+
+```powershell
+git clone https://github.com/gmsdnull/Bettbox-root.git
+cd Bettbox-root
+
+# 构建双 ABI Root 后台、内置运行包与 APK
+python .\scripts\build_android_root.py --fetch-assets --apk
 ```
 
-自定义脚本 UI 适配：
+如只需 Root 后台与内置运行包，可去掉 `--apk`。`--fetch-assets` 只下载缺失的资源，并校验脚本固定的 SHA-256；已有文件摘要不匹配或上游资源发生变化时会报错，需要提供摘要匹配的资源。
 
-* Bettbox 支持外置覆写脚本适配图形化 UI。以 AIsouler 的 **[脚本/配置分享](https://github.com/AIsouler/MyClash)** 为例，只需在脚本首行添加以下声明，即可直接联动内置可视化开关：
-* <code>const Compatible_With_Bettbox = { ruleOptionsEnable: true };</code>
-* 若脚本开关中包含策略组与其他功能开关，可通过 `policyGroupOptions` 声明策略组开关名称；未声明的开关会自动归纳至「⚙️ 其他设置」二级菜单：
+默认输出目录为 `dist/app-root/`：
 
-```js
-const Compatible_With_Bettbox = {
-  ruleOptionsEnable: true,
-  // 声明属于策略组的开关名称，需与 ruleOptionsEnable 的键完全一致
-  policyGroupOptions: ['🚀 节点选择', '🛑 广告拦截'],
-};
-```
-* 未声明 `policyGroupOptions` 或名称不匹配时，所有开关将平铺展示。
+| 产物 | 用途 |
+| --- | --- |
+| `Bettbox-Android-<版本>-app-root-debug.apk` | 包含 App Root 运行文件的 Android 安装包，使用 `--apk` 时生成 |
+| `bettbox-root-payload-<版本>.zip` | 供 App 部署的内置运行包，不是可刷入的 Root 模块 |
+| `bettboxd-arm64-v8a` / `bettboxd-x86_64` | 两种 ABI 的独立后台程序 |
+| `build.json` | 源码版本、构建信息与产物摘要 |
+| `SHA256SUMS` | 构建产物的 SHA-256 校验清单 |
 
----
-### 🛩️ 推荐服务
+构建脚本会校验 APK 内的 Root 运行包、目标 ABI 原生库与 APK 签名。仓库中的 `magisk/bettbox/` 保留早期模块模板及复用的网络脚本，**当前构建入口不生成 Magisk、KernelSU 或 APatch 模块包**。
 
-<table>
-<tbody>
-<tr>
-<td width="180"><a href=" 🔗  https://api.muteki.site/register?aff=BETTBOX"><img src="https://raw.githubusercontent.com/sub-store-org/Sub-Store/master/assets/banners/MaruCode.jpg" alt="MaruCode" width="150"></a></td>
-<td><a href=" 🔗  https://api.muteki.site/register?aff=BETTBOX">MaruCode</a> 是一家偶尔做做慈善的小破站 API，自营号池，不搞充值营销套路，主要提供 Codex、Claude Code、GPT Image-2 等主流模型，支持 WebSocket 协议，明码标价(Codex 0.3x, CC 1.7x)，透明汇率(1:1)，<a href="https://api.muteki.site/register?aff=BETTBOX">新用户注册</a></td>
-</tr>
-</tbody>
-</table>
+## 代码结构
 
---------------------------------
-#### IEPL 专线  〢  [百变小樱](https://www.bbxy01.com/v2/register?code=c09R)  〢  [白月光](https://www.sibker.com/register?invite_code=YZq6L5zd)  〢  [Ytoo](https://y-too.net/aff.php?aff=10354)
---------------------------------
-#### 低价 直连  〢  [良心云](https://xn--9kqz23b19z.com/#/register?code=VTnrQYAj)  〢  [吹雪云](https://xn--9kqs1lo79d.com/#/register?code=skKMTab7)  〢  [一分](https://xn--4gqx1hgtfdmt.com/#/register?code=AuCiXprV) 
---------------------------------
-#### 百变小樱专享68折优惠码：bettbox68 ，参见：[相关介绍](https://t.me/appshub_channel/381)
+| 路径 | 内容 |
+| --- | --- |
+| `lib/` | Flutter 界面、配置管理与 Root 控制客户端 |
+| `android/` | Android 平台集成、`su` 部署与服务控制 |
+| `core/` | Mihomo 集成及独立的 `bettboxd` 后台 |
+| `scripts/build_android_root.py` | App Root 运行包与 APK 构建入口 |
+| `magisk/bettbox/` | 早期模块模板与当前复用的网络脚本 |
+| [docs/App-Root-管理.md](docs/App-Root-管理.md) | 当前 App Root 使用与管理指南 |
+| `test/`、`core/*_test.go` | Flutter / Dart 与 Go 回归测试 |
 
-**简评** : ❚ ❚ 以上链接基本为自用或 TG 群组讨论推荐，此处仅做 AFF 展示（注：通过链接购买第三方服务，开发者可获得少量佣金支持），这并不代表对其服务作出承诺或保证。请自行甄别并合理选择。
+## 上游与致谢
 
----
-### ☕ 赞助支持
+本分支保留 Bettbox 上游历史，感谢原项目及相关开源项目的工作：
 
-**如果您觉得这个项目对您有所帮助，也可通过以下方式赞助开发或使用 [推荐链接](https://github.com/appshubcc/Bettbox#%EF%B8%8F-%E6%8E%A8%E8%8D%90%E6%9C%8D%E5%8A%A1)：**
+- [Bettbox](https://github.com/appshubcc/Bettbox)：客户端与界面基础。
+- [FlClash](https://github.com/chen08209/FlClash)：Bettbox 的项目起源。
+- [Mihomo](https://github.com/MetaCubeX/mihomo)：代理内核。
+- [bett-rules](https://github.com/appshubcc/bett-rules)、[Zashboard](https://github.com/Zephyruso/zashboard)：构建使用的规则、数据及面板资源。
 
-* TRON (TRC-20)： <code>TCkTtZfF2WrciZLaJj3e1aqrh3zdTnCkDa</code>
-* Bitcoin： <code>bc1qu950cl6035qvllmzk6cfw3l30j2lg3cq9n6g6h</code>
+## 开源协议
 
----
-## ❤️ 致谢
-
-<table>
-  <tr>
-    <td>
-      <img alt="SignPath" src="https://signpath.org/assets/favicon-50x50.png" />
-    </td>
-    <td>
-    Free code signing on Windows provided by <a href="https://signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org/">SignPath Foundation</a>
-    </td>
-  </tr>
-</table>
-
-* **[FlClash GUI](https://github.com/chen08209/FlClash)**（本项目起源于优秀的开源项目 FlClash，向原作者的开创性探索与贡献致敬）
-* **[Mihomo Core](https://github.com/MetaCubeX/mihomo)**（强大灵活的核心驱动）
-
-感谢所有为本项目添砖加瓦的 [Contributors](https://github.com/appshubcc/Bettbox/graphs/contributors)，以及以下开源项目的启发与使用参考：
-
-[Zashboard](https://github.com/Zephyruso/zashboard), [CMFA](https://github.com/MetaCubeX/ClashMetaForAndroid), [Sparkle](https://github.com/xishang0128/sparkle), [SFA](https://github.com/SagerNet/sing-box-for-android), [HUSI](https://github.com/xchacha20-poly1305/husi), [V2rayN](https://github.com/2dust/v2rayN), [Bett-rules](https://github.com/appshubcc/bett-rules)
-
----
-## 📈 项目热度
-
-<p align="center">
-  <a href="https://www.star-history.com/?repos=appshubcc%2FBettbox&type=timeline&legend=top-left">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=appshubcc/Bettbox&type=date&theme=dark&legend=top-left" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=appshubcc/Bettbox&type=date&legend=top-left" />
-      <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=appshubcc/Bettbox&type=date&legend=top-left" />
-    </picture>
-  </a>
-</p>
-
----
-## 📄 开源协议
-
-本项目采用 [GPL-3.0 License](LICENSE) 开源协议。
+本项目采用 [GPL-3.0 License](LICENSE)。分发修改版二进制时，应同时提供对应源码与许可证；第三方组件和资源遵循各自的授权条款。
