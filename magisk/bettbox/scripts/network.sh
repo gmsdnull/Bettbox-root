@@ -18,7 +18,6 @@ CAPTURE=0x20000000
 BYPASS=0x40000000
 TAG="$CAPTURE/$CAPTURE"
 PORT=17981
-DPORT=17982
 APPS=10000-2147483647
 TUNDEV=bbx0
 owner="$base/run/network.owner"
@@ -117,6 +116,7 @@ select_family() {
   fi
 }
 xt() { "$tool" -w 1 "$@"; }
+legacy_nat_available() { xt -t nat -S >/dev/null 2>&1; }
 ipt() { ip "-$family" "$@"; }
 owned() { [ -f "$owner" ] && [ "$(cat "$owner")" = "$boot" ]; }
 
@@ -150,9 +150,12 @@ conflicts() {
   done
   routes=$(ipt route show table "$TABLE" 2>/dev/null) || routes=''
   [ -z "$routes" ] || { sayerr "IPv$family route table $TABLE is not empty"; return 1; }
-  xt -t mangle -S >/dev/null && xt -t nat -S >/dev/null || return 1
-  if xt -t mangle -S "$OUT" >/dev/null 2>&1 || xt -t mangle -S "$IN" >/dev/null 2>&1 || xt -t nat -S "$DNS" >/dev/null 2>&1; then
+  xt -t mangle -S >/dev/null || return 1
+  if xt -t mangle -S "$OUT" >/dev/null 2>&1 || xt -t mangle -S "$IN" >/dev/null 2>&1 || xt -t mangle -S "$DNS" >/dev/null 2>&1; then
     sayerr "IPv$family Bettbox chain names already exist without ownership"; return 1
+  fi
+  if legacy_nat_available && xt -t nat -S "$DNS" >/dev/null 2>&1; then
+    sayerr "IPv$family legacy Bettbox DNS chain exists without ownership"; return 1
   fi
   if [ "$mode" = tun ]; then
     tun_up || { sayerr "TUN device $TUNDEV is missing or down"; return 1; }
@@ -165,7 +168,7 @@ policy_rule() {
   rule_table=$1; rule_chain=$2; shift 2
   case "$rule_table:$rule_chain" in
     mangle:$OUT) out_rules=$((out_rules+1)) ;;
-    nat:$DNS) dns_rules=$((dns_rules+1)) ;;
+    mangle:$DNS) dns_rules=$((dns_rules+1)) ;;
     mangle:$IN) in_rules=$((in_rules+1)) ;;
   esac
   xt -t "$rule_table" "-$rule_action" "$rule_chain" "$@"
@@ -175,12 +178,15 @@ policy_rules() {
   rule_action=$1; out_rules=0; dns_rules=0; in_rules=0
   policy_rule mangle "$OUT" -m mark --mark "$BYPASS/$BYPASS" -j RETURN &&
   policy_rule mangle "$OUT" -o lo -j RETURN &&
-  policy_rule nat "$DNS" -m mark --mark "$BYPASS/$BYPASS" -j RETURN &&
-  policy_rule nat "$DNS" -d "$loopnet" -j RETURN || return 1
+  policy_rule mangle "$DNS" -m mark --mark "$BYPASS/$BYPASS" -j RETURN &&
+  policy_rule mangle "$DNS" -d "$loopnet" -j RETURN || return 1
   for cidr in $excluded; do
     policy_rule mangle "$OUT" -d "$cidr" -j RETURN &&
-    policy_rule nat "$DNS" -d "$cidr" -j RETURN || return 1
+    policy_rule mangle "$DNS" -d "$cidr" -j RETURN || return 1
   done
+  # Classify DNS before the private-network bypass, so LAN resolvers are
+  # captured too. The transparent/TUN ingress serves DNS without NAT.
+  policy_rule mangle "$OUT" -j "$DNS" || return 1
   if [ "$policy_private" = 1 ]; then
     # Bypass ordinary LAN traffic, but still capture port 53 to the LAN DNS
     # supplied by Android (routers and emulators commonly use private IPs).
@@ -191,21 +197,21 @@ policy_rules() {
   if [ "$policy_access" = deny ]; then
     for uid in $policy_uids; do
       policy_rule mangle "$OUT" -m owner --uid-owner "$uid" -j RETURN &&
-      policy_rule nat "$DNS" -m owner --uid-owner "$uid" -j RETURN || return 1
+      policy_rule mangle "$DNS" -m owner --uid-owner "$uid" -j RETURN || return 1
     done
   fi
   targets=$APPS
   if [ "$policy_access" = allow ]; then targets=$policy_uids; fi
   for p in tcp udp; do
-    # DNS uses the local resolver socket in both TUN and TPROXY modes.
+    # The DNS chain has already decided whether this UID should be captured.
     policy_rule mangle "$OUT" -p "$p" --dport 53 -j RETURN || return 1
     for uid in $targets; do
       policy_rule mangle "$OUT" -p "$p" -m owner --uid-owner "$uid" -j MARK --set-xmark "$TAG" &&
-      policy_rule nat "$DNS" -p "$p" --dport 53 -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$DPORT" || return 1
+      policy_rule mangle "$DNS" -p "$p" --dport 53 -m owner --uid-owner "$uid" -j MARK --set-xmark "$TAG" || return 1
     done
     if [ "$policy_shared_dns" = capture ]; then
       for uid in 0 1051; do
-        policy_rule nat "$DNS" -p "$p" --dport 53 -m owner --uid-owner "$uid" -j REDIRECT --to-ports "$DPORT" || return 1
+        policy_rule mangle "$DNS" -p "$p" --dport 53 -m owner --uid-owner "$uid" -j MARK --set-xmark "$TAG" || return 1
       done
     fi
     if [ "$mode" = tproxy ]; then
@@ -218,10 +224,9 @@ chain_count() { xt -t "$1" -S "$2" | awk '$1 == "-A" {n++} END {print n+0}'; }
 
 status_one() {
   xt -t mangle -C OUTPUT -j "$OUT" || return 1
-  xt -t nat -C OUTPUT -j "$DNS" || return 1
   policy_rules C || return 1
   [ "$(chain_count mangle "$OUT")" = "$out_rules" ] &&
-  [ "$(chain_count nat "$DNS")" = "$dns_rules" ] || return 1
+  [ "$(chain_count mangle "$DNS")" = "$dns_rules" ] || return 1
   if [ "$mode" = tproxy ]; then
     [ "$(chain_count mangle "$IN")" = "$in_rules" ] || return 1
     xt -t mangle -C PREROUTING -i lo -m mark --mark "$TAG" -j "$IN" || return 1
@@ -256,9 +261,16 @@ remove_chain() {
 cleanup_one() {
   result=0
   # Detach OUTPUT first; even if a later delete fails, new traffic goes direct.
-  xt -t mangle -S >/dev/null && xt -t nat -S >/dev/null || return 1
+  xt -t mangle -S >/dev/null || return 1
   remove_jump mangle OUTPUT -j "$OUT" || result=1
-  remove_jump nat OUTPUT -j "$DNS" || result=1
+  remove_jump mangle OUTPUT -j "$DNS" || result=1
+  # Upgrade cleanup only: NAT is no longer required, but drain old owned
+  # REDIRECT rules on kernels that still provide that table.
+  nat_present=0
+  if legacy_nat_available; then
+    nat_present=1
+    remove_jump nat OUTPUT -j "$DNS" || result=1
+  fi
   remove_jump mangle PREROUTING -i lo -m mark --mark "$TAG" -j "$IN" || result=1
   if ipt rule show | grep -Eq "^$PREF:.*fwmark $TAG.*lookup $TABLE( |$)"; then
     ipt rule del pref "$PREF" fwmark "$TAG" lookup "$TABLE" || result=1
@@ -274,7 +286,8 @@ cleanup_one() {
   done
   remove_chain mangle "$OUT" || result=1
   remove_chain mangle "$IN" || result=1
-  remove_chain nat "$DNS" || result=1
+  remove_chain mangle "$DNS" || result=1
+  if [ "$nat_present" = 1 ]; then remove_chain nat "$DNS" || result=1; fi
   return "$result"
 }
 
@@ -289,7 +302,7 @@ cleanup_all() {
 prepare_one() {
   xt -t mangle -N "$OUT" || return 1
   if [ "$mode" = tproxy ]; then xt -t mangle -N "$IN" || return 1; fi
-  xt -t nat -N "$DNS" || return 1
+  xt -t mangle -N "$DNS" || return 1
   policy_rules A || return 1
   if [ "$mode" = tproxy ]; then
     ipt route add local "$default" dev lo table "$TABLE" &&
@@ -304,7 +317,7 @@ install_all() {
   for f in 4 6; do select_family "$f"; prepare_one || return 1; done
   for f in 4 6; do
     select_family "$f"
-    xt -t nat -I OUTPUT 1 -j "$DNS" && xt -t mangle -I OUTPUT 1 -j "$OUT" || return 1
+    xt -t mangle -I OUTPUT 1 -j "$OUT" || return 1
   done
   status_all
 }

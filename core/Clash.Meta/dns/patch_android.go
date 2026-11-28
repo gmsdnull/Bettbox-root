@@ -3,10 +3,16 @@
 package dns
 
 import (
+	"sync/atomic"
+
 	"github.com/metacubex/mihomo/component/resolver"
 )
 
-var systemResolver []dnsClient
+type systemDNSClients struct{ clients []dnsClient }
+
+// Published slices are immutable. Readers retain their snapshot while a new
+// network's clients are constructed and atomically replace the current set.
+var systemResolver atomic.Pointer[systemDNSClients]
 
 func FlushCacheWithDefaultResolver() {
 	resolver.ClearCache()
@@ -15,7 +21,8 @@ func FlushCacheWithDefaultResolver() {
 
 func UpdateSystemDNS(addr []string) {
 	if len(addr) == 0 {
-		systemResolver = nil
+		systemResolver.Store(nil)
+		return
 	}
 
 	ns := make([]NameServer, 0, len(addr))
@@ -23,15 +30,19 @@ func UpdateSystemDNS(addr []string) {
 		ns = append(ns, NameServer{Addr: d})
 	}
 
-	systemResolver = transform(ns, nil)
+	systemResolver.Store(&systemDNSClients{clients: transform(ns, nil)})
 }
 
 func (c *systemClient) getDnsClients() ([]dnsClient, error) {
-	return systemResolver, nil
+	if snapshot := systemResolver.Load(); snapshot != nil {
+		return snapshot.clients, nil
+	}
+	return nil, nil
 }
 
 func (c *systemClient) ResetConnection() {
-	for _, r := range systemResolver {
+	clients, _ := c.getDnsClients()
+	for _, r := range clients {
 		r.ResetConnection()
 	}
 }

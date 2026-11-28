@@ -143,9 +143,11 @@ func main() {
 	dnsHandler := D.HandlerFunc(func(w D.ResponseWriter, r *D.Msg) {
 		m := new(D.Msg)
 		m.SetReply(r)
-		if len(r.Question) == 1 && strings.HasSuffix(r.Question[0].Name, ".bettbox.test.") {
+		if len(r.Question) == 1 {
+			log.Printf("DNS fixture query %s type=%d", r.Question[0].Name, r.Question[0].Qtype)
+		}
+		if len(r.Question) == 1 && strings.HasSuffix(strings.ToLower(r.Question[0].Name), ".bettbox.test.") {
 			q := r.Question[0]
-			log.Printf("DNS fixture query %s type=%d", q.Name, q.Qtype)
 			if q.Qtype == D.TypeA {
 				m.Answer = []D.RR{&D.A{Hdr: D.RR_Header{Name: q.Name, Rrtype: D.TypeA, Class: D.ClassINET, Ttl: 0}, A: net.IPv4(203, 0, 113, 9)}}
 			}

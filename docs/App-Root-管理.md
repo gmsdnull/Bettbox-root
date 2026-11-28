@@ -43,3 +43,23 @@ python .\scripts\build_android_root.py --fetch-assets --apk
 - Dart 静态分析与 Flutter Root 回归：通过，具体结果见本轮交付记录。
 - Go App Root daemon 回归：包括 payload release ID 与生命周期命令参数覆盖。
 - APK 构建 / 签名 / payload 校验及设备上的 Root 授权、实际网络接管：以本轮构建和设备验证结果为准；没有在设备执行的项目不会标记为通过。
+
+## root.5 DNS 更新与验证（2026-11-28）
+
+root.5 保留透明 DNS 独立 UDP 回包和 TUN 分发修复，并为独立 Root 后台补齐 Android `system` DNS 初始化。后台在恢复配置前读取当前默认网络的 DNS，每 15 秒刷新一次；仅使用该网络配置的服务器，不混用蜂窝 IMS 网络，也不添加公共后备 DNS。DNS 客户端通过不可变原子快照发布，并使用 Root 出站绕过标记，避免被再次接管。用户的 `nameserver-policy` 无需修改。
+
+本次按用户要求在 MuMu Android 15 / x86_64 完成部署和复测：APK 已覆盖安装，运行中后台的 SHA-256 与 root.5 构建一致。原配置、运行意图、配对信息、节点选择和 TPROXY 模式均保留。
+
+| 验证项 | 实测结果 |
+| --- | --- |
+| TPROXY 受控探针 | 15/15 通过 |
+| TUN 受控探针 | 15/15 通过 |
+| 原订阅 `system` 策略下 UDP/TCP DNS | 2/2 通过，返回有效响应，无 SERVFAIL |
+| 受控 wlan0 抓包 | TPROXY 20 个、TUN 16 个 TCP 控制包；DNS 载荷包均为 0 |
+| 配置与清理 | 原文件哈希保持一致；测试应用、临时后台、fixture、IPv6 测试路由及地址已移除 |
+
+受控探针覆盖 IPv4/IPv6 TCP、UDP、UDP/TCP DNS、私网 DNS、系统解析、回环直连，以及停止接管后的对照。抓包文件通过 ADB 拉取后校验 SHA-256，并逐包检查载荷；相关 Go 回归、双 ABI 构建、APK 签名和内嵌 payload 校验均通过。
+
+受控 DNS 上游固定为本地 fixture，因此零 DNS 载荷结论只说明这组探针请求没有绕过接管。原订阅的 `system` 上游会按配置正常出站。MuMu 的 wlan0 是虚拟接口；IPv6 通过临时文档地址路由验证接管，未验证 IPv6 公网连通性。原 Redmi K40 Pro+ 已断开 USB，其 root.5 更新、原配置 DNS 复测和旧测试文件清理未在本次完成。
+
+构建产物为 `dist/app-root/Bettbox-Android-1.19.10-root.5-app-root-debug.apk`，版本码为 `2026112802`。APK、内置运行包、构建记录、校验清单及脱敏验证证据压缩包见 [root.5 发布页](https://github.com/gmsdnull/Bettbox-root/releases/tag/app-root-1.19.10-root.5)。证据压缩包内的 `validation/report.json` 为完整报告，不包含订阅、配置备份或配对密钥。

@@ -2,12 +2,15 @@ package com.appshub.bettbox.rootprobe;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Process;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 /** Each case opens fresh sockets as an ordinary, separately installed Android app. */
 public final class Probe extends Instrumentation {
@@ -24,8 +27,12 @@ public final class Probe extends Instrumentation {
     @Override public void onStart() {
         boolean okay = true;
         StringBuilder out = new StringBuilder("\nuid=" + Process.myUid() + " nonce=" + tag + "\n");
+        Activity foreground = startActivitySync(new Intent(getTargetContext(), ForegroundActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        progress(out.toString());
         if (cases == null) cases = "tcp4,udp4,dnsUdp,dnsTcp,systemDns,tcp6,udp6";
         for (String c : cases.split(",")) {
+            progress(c + " START\n");
             try {
                 switch (c) {
                     case "tcp4": http("203.0.113.9"); break;
@@ -36,11 +43,14 @@ public final class Probe extends Instrumentation {
                     case "dnsUdp": dns(false, "203.0.113.53"); break;
                     case "dnsTcp": dns(true, "203.0.113.53"); break;
                     case "dns6": dns(false, "2001:db8::53"); break;
-                    case "systemDns":
-                        if (!InetAddress.getByName("system-" + tag + ".bettbox.test").getHostAddress().equals("203.0.113.9")) {
-                            throw new IOException("unexpected system resolver answer");
-                        }
-                        break;
+                    case "dns6Tcp": dns(true, "2001:db8::53"); break;
+                    case "dnsPrivateUdp": dns(false, "192.168.0.1"); break;
+                    case "dnsPrivateTcp": dns(true, "192.168.0.1"); break;
+                    case "dnsUdpAny": dns(false, "203.0.113.53", false); break;
+                    case "dnsTcpAny": dns(true, "203.0.113.53", false); break;
+                    case "dns6UdpAny": dns(false, "2001:db8::53", false); break;
+                    case "dns6TcpAny": dns(true, "2001:db8::53", false); break;
+                    case "systemDns": systemDns(); break;
                     case "noCapture":
                         try { http("203.0.113.9"); }
                         catch (IOException expected) { break; }
@@ -48,14 +58,50 @@ public final class Probe extends Instrumentation {
                     default: throw new IOException("unknown case");
                 }
                 out.append(c).append(" PASS\n");
+                progress(c + " PASS\n");
             } catch (Exception | AssertionError e) {
                 okay = false;
                 out.append(c).append(" FAIL ").append(e.getClass().getSimpleName()).append(": ").append(e.getMessage()).append("\n");
+                progress(c + " FAIL " + e.getClass().getSimpleName() + ": " + e.getMessage() + "\n");
             }
         }
+        runOnMainSync(foreground::finish);
         Bundle result = new Bundle();
         result.putString("stream", out.toString());
         finish(okay ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+    }
+
+    private void progress(String message) {
+        Bundle status = new Bundle();
+        status.putString("stream", message);
+        sendStatus(0, status);
+    }
+
+    public static final class ForegroundActivity extends Activity {
+        @Override public void onCreate(Bundle savedInstanceState) {
+            super.onCreate(savedInstanceState);
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            android.widget.TextView label = new android.widget.TextView(this);
+            label.setText("Bettbox 网络验证进行中，请保持此页面可见。");
+            label.setTextSize(20);
+            label.setPadding(32, 80, 32, 32);
+            setContentView(label);
+        }
+    }
+
+    private void systemDns() throws Exception {
+        FutureTask<String> lookup = new FutureTask<>(() ->
+                InetAddress.getByName("system-" + tag + ".bettbox.test").getHostAddress());
+        Thread worker = new Thread(lookup, "bettbox-probe-dns");
+        worker.setDaemon(true);
+        worker.start();
+        try {
+            if (!lookup.get(6000, TimeUnit.MILLISECONDS).equals("203.0.113.9")) {
+                throw new IOException("unexpected system resolver answer");
+            }
+        } finally {
+            lookup.cancel(true);
+        }
     }
 
     private void http(String address) throws IOException {
@@ -88,11 +134,16 @@ public final class Probe extends Instrumentation {
     }
 
     private void dns(boolean tcp, String server) throws IOException {
+        dns(tcp, server, true);
+    }
+
+    private void dns(boolean tcp, String server, boolean controlled) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream d = new DataOutputStream(bytes);
         d.writeShort(0xB701); d.writeShort(0x0100); d.writeShort(1);
         d.writeShort(0); d.writeShort(0); d.writeShort(0);
-        for (String p : ((tcp ? "tcp-" : "udp-") + tag + ".bettbox.test").split("\\.")) {
+        String domain = (tcp ? "tcp-" : "udp-") + tag + (controlled ? ".bettbox.test" : ".invalid");
+        for (String p : domain.split("\\.")) {
             d.writeByte(p.length()); d.write(p.getBytes(StandardCharsets.US_ASCII));
         }
         d.writeByte(0); d.writeShort(1); d.writeShort(1);
@@ -108,8 +159,16 @@ public final class Probe extends Instrumentation {
             r = new byte[n]; in.readFully(r);
         }
         int n = r.length;
-        if (n < 20 || r[0] != (byte)0xB7 || r[1] != 1 || r[7] == 0 || r[n-4] != (byte)203 || r[n-3] != 0 || r[n-2] != 113 || r[n-1] != 9) {
-            throw new IOException("missing controlled DNS answer");
+        if (n < 12 || r[0] != (byte)0xB7 || r[1] != 1 || (r[2] & 0x80) == 0) {
+            throw new IOException("invalid DNS response header");
+        }
+        if (controlled) {
+            if (n < 20 || r[7] == 0 || r[n-4] != (byte)203 || r[n-3] != 0 || r[n-2] != 113 || r[n-1] != 9) {
+                throw new IOException("missing controlled DNS answer");
+            }
+        } else {
+            int rcode = r[3] & 15;
+            if (rcode != 0 && rcode != 3) throw new IOException("resolver returned DNS rcode=" + rcode);
         }
     }
 }

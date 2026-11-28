@@ -59,7 +59,7 @@ func TestTunOptionsAreFixed(t *testing.T) {
 		t.Fatalf("unexpected IPv6 address: %v", opts.Inet6Address)
 	}
 	if len(opts.DNSHijack) != 0 {
-		t.Fatal("DNS must keep using the redirected resolver, not tun hijack")
+		t.Fatal("DNS must use the shared transparent resolver, not tun hijack")
 	}
 }
 

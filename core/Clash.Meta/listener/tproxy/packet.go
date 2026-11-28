@@ -35,6 +35,36 @@ func (c *packet) WriteBack(b []byte, addr net.Addr) (n int, err error) {
 	return
 }
 
+// WriteBackDirect sends a one-shot transparent UDP response without requiring
+// a Mihomo NAT-table entry. This is used when a listener consumes a packet
+// before the regular tunnel has created its UDP sender.
+func WriteBackDirect(packet C.UDPPacket, payload []byte, source *net.UDPAddr) (int, error) {
+	if packet == nil || source == nil {
+		return 0, errors.New("transparent UDP reply address is invalid")
+	}
+	local, ok := packet.LocalAddr().(*net.UDPAddr)
+	if !ok || local == nil {
+		return 0, fmt.Errorf("transparent UDP client address has type %T", packet.LocalAddr())
+	}
+	sourceAddr := source.AddrPort()
+	clientAddr := local.AddrPort()
+	if sourceAddr.Addr().Is4In6() {
+		sourceAddr = netip.AddrPortFrom(sourceAddr.Addr().Unmap(), sourceAddr.Port())
+	}
+	if clientAddr.Addr().Is4In6() {
+		clientAddr = netip.AddrPortFrom(clientAddr.Addr().Unmap(), clientAddr.Port())
+	}
+	if !sourceAddr.IsValid() || !clientAddr.IsValid() {
+		return 0, errors.New("transparent UDP reply address is invalid")
+	}
+	conn, err := dialUDP("udp", sourceAddr, clientAddr)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+	return conn.Write(payload)
+}
+
 // LocalAddr returns the source IP/Port of UDP Packet
 func (c *packet) LocalAddr() net.Addr {
 	return net.UDPAddrFromAddrPort(c.lAddr)

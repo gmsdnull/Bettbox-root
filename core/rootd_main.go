@@ -241,6 +241,7 @@ func (d *rootDaemon) run(ctx context.Context) error {
 	constant.SetHomeDir(d.home)
 	toolbox.InitTrafficStats(d.home)
 	initRootPackageResolver()
+	rootStartSystemDNS(ctx)
 	isInit = true
 	ensureLogSubscriber()
 	isStreamingLogs.Store(true)

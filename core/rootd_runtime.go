@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -19,41 +18,20 @@ import (
 	"github.com/metacubex/mihomo/adapter/inbound"
 	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/config"
-	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/listener/mixed"
 	"github.com/metacubex/mihomo/listener/tproxy"
 	"github.com/metacubex/mihomo/tunnel"
-	D "github.com/miekg/dns"
 )
 
 const rootProxyPort = 17980
 const rootTPort = 17981
-const rootDNSPort = 17982
 
 // Host-test seams keep policy/lifecycle tests away from real capture actions.
 var rootRuntimeOpen = (*rootDaemon).openRuntime
 var rootRuntimeFirewall = (*rootDaemon).firewall
 
 type rootDNSService struct{ service resolver.Service }
-
-type rootTransparentTunnel struct{ C.Tunnel }
-
-func (t rootTransparentTunnel) HandleTCPConn(conn net.Conn, m *C.Metadata) {
-	if m.DstIP.Unmap().IsLoopback() && m.DstPort == rootTPort {
-		_ = conn.Close()
-		return
-	}
-	t.Tunnel.HandleTCPConn(conn, m)
-}
-
-func (t rootTransparentTunnel) HandleUDPPacket(p C.UDPPacket, m *C.Metadata) {
-	if m.DstIP.Unmap().IsLoopback() && m.DstPort == rootTPort {
-		p.Drop()
-		return
-	}
-	t.Tunnel.HandleUDPPacket(p, m)
-}
 
 type rootRuntime struct {
 	listeners    []io.Closer
@@ -63,6 +41,8 @@ type rootRuntime struct {
 	networkReady bool
 	since        int64
 	prepared     *rootPrepared
+	dnsContext   context.Context
+	cancelDNS    context.CancelFunc
 }
 
 func (d *rootDaemon) firewall(verb string) error {
@@ -175,40 +155,31 @@ func (d *rootDaemon) openRuntime() (err error) {
 			return rootError("core_failed", "cannot bind explicit loopback proxy")
 		}
 		d.rt.listeners = append(d.rt.listeners, l)
-	} else if d.networkMode() == rootNetworkTUN {
-		if d.rt.dns.Load() == nil {
-			return rootError("core_failed", "no DNS service for transparent interception")
-		}
-		tunListener, err := d.openTun()
-		if err != nil {
-			return err
-		}
-		d.rt.listeners = append(d.rt.listeners, tunListener)
-		// DNS keeps flowing through the same redirect as TPROXY mode, so both
-		// modes share one tested resolver path.
-		for _, host := range []string{"127.0.0.1", "::1"} {
-			if err = d.openDNS(host); err != nil {
-				return err
-			}
-		}
 	} else {
 		if d.rt.dns.Load() == nil {
 			return rootError("core_failed", "no DNS service for transparent interception")
 		}
-		for _, host := range []string{"127.0.0.1", "::1"} {
-			tp := net.JoinHostPort(host, fmt.Sprint(rootTPort))
-			t, err := tproxy.NewMarked(tp, rootBypassMark, rootTransparentTunnel{tunnel.Tunnel})
+		d.rt.dnsContext, d.rt.cancelDNS = context.WithCancel(context.Background())
+		if d.networkMode() == rootNetworkTUN {
+			tunListener, err := d.openTun()
 			if err != nil {
-				return rootError("core_failed", "cannot listen on transparent TCP socket for "+host)
-			}
-			d.rt.listeners = append(d.rt.listeners, t)
-			u, err := tproxy.NewUDP(tp, rootTransparentTunnel{tunnel.Tunnel})
-			if err != nil {
-				return rootError("core_failed", "cannot listen on transparent UDP socket for "+host)
-			}
-			d.rt.listeners = append(d.rt.listeners, u)
-			if err = d.openDNS(host); err != nil {
 				return err
+			}
+			d.rt.listeners = append(d.rt.listeners, tunListener)
+		} else {
+			transparent := newRootTransparentTunnel(d.rt.dnsContext, &d.rt.dns, tunnel.Tunnel)
+			for _, host := range []string{"127.0.0.1", "::1"} {
+				tp := net.JoinHostPort(host, fmt.Sprint(rootTPort))
+				t, err := tproxy.NewMarked(tp, rootBypassMark, transparent)
+				if err != nil {
+					return rootError("core_failed", "cannot listen on transparent TCP socket for "+host)
+				}
+				d.rt.listeners = append(d.rt.listeners, t)
+				u, err := tproxy.NewUDP(tp, transparent)
+				if err != nil {
+					return rootError("core_failed", "cannot listen on transparent UDP socket for "+host)
+				}
+				d.rt.listeners = append(d.rt.listeners, u)
 			}
 		}
 	}
@@ -232,45 +203,12 @@ func (d *rootDaemon) networkMode() string {
 	return rootNetworkTPROXY
 }
 
-func (d *rootDaemon) openDNS(host string) error {
-	addr := net.JoinHostPort(host, fmt.Sprint(rootDNSPort))
-	t, err := net.Listen("tcp", addr)
-	if err != nil {
-		return rootError("core_failed", "cannot bind DNS TCP socket for "+host)
-	}
-	u, err := net.ListenPacket("udp", addr)
-	if err != nil {
-		_ = t.Close()
-		return rootError("core_failed", "cannot bind DNS UDP socket for "+host)
-	}
-	h := D.HandlerFunc(func(w D.ResponseWriter, query *D.Msg) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		var msg *D.Msg
-		if dns := d.rt.dns.Load(); dns != nil {
-			msg, _ = dns.service.ServeMsg(ctx, query)
-		}
-		if msg == nil {
-			msg = new(D.Msg)
-			msg.SetRcode(query, D.RcodeServerFailure)
-		}
-		if _, udp := w.RemoteAddr().(*net.UDPAddr); udp {
-			msg.Truncate(resolver.RequestUDPSize(query))
-		}
-		_ = w.WriteMsg(msg)
-	})
-	d.rt.listeners = append(d.rt.listeners, t, u)
-	for _, s := range []*D.Server{{Listener: t, Handler: h}, {PacketConn: u, Handler: h}} {
-		go func(server *D.Server) {
-			if err := server.ActivateAndServe(); err != nil && !errors.Is(err, net.ErrClosed) {
-				d.rt.failed.Store(true)
-			}
-		}(s)
-	}
-	return nil
-}
-
 func (d *rootDaemon) closeRuntimeSockets() {
+	if d.rt.cancelDNS != nil {
+		d.rt.cancelDNS()
+		d.rt.cancelDNS = nil
+		d.rt.dnsContext = nil
+	}
 	for _, l := range d.rt.listeners {
 		_ = l.Close()
 	}

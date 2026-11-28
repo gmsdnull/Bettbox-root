@@ -40,6 +40,8 @@ Root 管理器仅用于授予 `su` 权限。使用 Magisk、KernelSU 或 APatch�
 
 ### 部署与启动
 
+下载 [App Root root.5 预发布版](https://github.com/gmsdnull/Bettbox-root/releases/tag/app-root-1.19.10-root.5)，包含双 ABI debug APK、内置运行包、脱敏验证证据和 SHA-256 校验清单。
+
 1. 安装本分支构建的 `Bettbox-Android-<版本>-app-root-debug.apk`，并导入自己的订阅或配置。
 2. 在 Root 管理器中为 Bettbox 授予 Root 权限。使用 KernelSU 时，请先在其管理器中手动授权。
 3. 打开 Bettbox「设置 → 应用 → Android 连接方式」，点击「部署 App Root 服务」并确认。

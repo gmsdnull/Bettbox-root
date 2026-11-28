@@ -239,16 +239,22 @@ func TestRootNetworkShellSyntaxAndRules(t *testing.T) {
 						t.Fatalf("%s/%s/%s/%s: %s, %v", family, mode, access, private, out, err)
 					}
 					text := string(out)
+					if strings.Contains(text, "-t nat ") || strings.Contains(text, "-j REDIRECT") {
+						t.Fatalf("capture must work without NAT: %s", text)
+					}
+					if !strings.Contains(text, "-t mangle -A BBX1_OUTPUT -j BBX1_DNS") {
+						t.Fatal("DNS classification is not connected to OUTPUT")
+					}
 					for _, proto := range []string{"tcp", "udp"} {
 						target := "10000-2147483647"
 						if access == "allow" {
 							target = "10010"
 						}
-						if !strings.Contains(text, "-p "+proto+" -m owner --uid-owner "+target+" -j MARK") || !strings.Contains(text, "-p "+proto+" --dport 53 -m owner --uid-owner "+target+" -j REDIRECT") {
+						if !strings.Contains(text, "-p "+proto+" -m owner --uid-owner "+target+" -j MARK") || !strings.Contains(text, "-p "+proto+" --dport 53 -m owner --uid-owner "+target+" -j MARK") {
 							t.Fatalf("missing matching TCP/UDP/DNS UID policy: %s", text)
 						}
 					}
-					if strings.Contains(text, "--uid-owner 0 -j REDIRECT") != (access == "all") || strings.Contains(text, "--uid-owner 1051 -j REDIRECT") != (access == "all") {
+					if strings.Contains(text, "--uid-owner 0 -j MARK") != (access == "all") || strings.Contains(text, "--uid-owner 1051 -j MARK") != (access == "all") {
 						t.Fatal("shared DNS policy mismatch")
 					}
 					privateNet := "10.0.0.0/8"
@@ -258,13 +264,16 @@ func TestRootNetworkShellSyntaxAndRules(t *testing.T) {
 					if strings.Contains(text, "-d "+privateNet+" -j RETURN") != (private == "1") {
 						t.Fatal("private bypass toggle ignored")
 					}
-					if strings.Contains(text, "-t nat -A BBX1_DNS -d "+privateNet+" -j RETURN") {
+					if strings.Contains(text, "-t mangle -A BBX1_DNS -d "+privateNet+" -j RETURN") {
 						t.Fatal("LAN DNS bypassed the Root resolver before UID capture")
+					}
+					if private == "1" && strings.Index(text, "-A BBX1_OUTPUT -j BBX1_DNS") > strings.Index(text, "-A BBX1_OUTPUT -d "+privateNet+" -j RETURN") {
+						t.Fatal("LAN bypass runs before DNS classification")
 					}
 					if strings.Contains(text, "-j TPROXY") != (mode == "tproxy") {
 						t.Fatal("capture mode ignored")
 					}
-					if access == "deny" && (!strings.Contains(text, "-t mangle -A BBX1_OUTPUT -m owner --uid-owner 10010 -j RETURN") || !strings.Contains(text, "-t nat -A BBX1_DNS -m owner --uid-owner 10010 -j RETURN")) {
+					if access == "deny" && (!strings.Contains(text, "-t mangle -A BBX1_OUTPUT -m owner --uid-owner 10010 -j RETURN") || !strings.Contains(text, "-t mangle -A BBX1_DNS -m owner --uid-owner 10010 -j RETURN")) {
 						t.Fatal("deny UID missing from mangle or DNS")
 					}
 				}

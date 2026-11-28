@@ -56,7 +56,7 @@ func (d *rootDaemon) openTun() (io.Closer, error) {
 	if _, err := net.InterfaceByName(rootTunDevice); err == nil {
 		return nil, rootError("network_conflict", "Bettbox TUN device name is already in use")
 	}
-	l, err := sing_tun.New(d.tunOptions(), tunnel.Tunnel)
+	l, err := sing_tun.New(d.tunOptions(), newRootTransparentTunnel(d.rt.dnsContext, &d.rt.dns, tunnel.Tunnel))
 	if err != nil {
 		return nil, rootError("core_failed", "cannot create the Bettbox TUN device")
 	}

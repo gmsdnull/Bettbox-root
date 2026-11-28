@@ -14,7 +14,8 @@ New-Item -ItemType Directory -Force "$tmp\classes","$tmp\dex",(Split-Path $Outpu
 function AssertExit { if($LASTEXITCODE -ne 0){throw "Android test build command failed ($LASTEXITCODE)"} }
 try {
   & "$Jdk\bin\javac.exe" -source 8 -target 8 -encoding UTF-8 -classpath $jar -d "$tmp\classes" "$PSScriptRoot\Probe.java"; AssertExit
-  & "$bt\d8.bat" --min-api 24 --lib $jar --output "$tmp\dex" "$tmp\classes\com\appshub\bettbox\rootprobe\Probe.class"; AssertExit
+  $classFiles = @(Get-ChildItem "$tmp\classes" -Recurse -File -Filter '*.class' | ForEach-Object FullName)
+  & "$bt\d8.bat" --min-api 24 --lib $jar --output "$tmp\dex" @classFiles; AssertExit
   & "$bt\aapt.exe" package -f -M "$PSScriptRoot\AndroidManifest.xml" -I $jar -F "$tmp\raw.apk"; AssertExit
   Push-Location "$tmp\dex"
   try { & "$bt\aapt.exe" add "$tmp\raw.apk" classes.dex; AssertExit } finally { Pop-Location }
