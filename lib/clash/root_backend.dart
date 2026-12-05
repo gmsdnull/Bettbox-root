@@ -246,7 +246,10 @@ class RootStatus {
   late final Map<String, String> selected;
   late final String networkMode;
 
-  bool get isRunning => coreReady && runningSince > 0;
+  bool get isRunning =>
+      coreReady &&
+      runningSince > 0 &&
+      (networkReady || networkMode == 'explicit');
   bool get needsStop =>
       coreReady || desiredRunning || runningSince > 0 || networkReady;
 

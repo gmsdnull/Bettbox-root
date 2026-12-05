@@ -42,7 +42,7 @@ class AutoLaunchItem extends ConsumerWidget {
       return ListItem(
         title: Text(appLocalizations.autoLaunch),
         subtitle: const Text(
-          'Root 后台的开机恢复由部署方式管理；App 自启依赖已授权 Root 与系统启动条件，重启后请确认运行状态。',
+          '部署 App Root 时注册 Root 开机脚本，系统启动后恢复控制后台；Android 启动广播作为备用入口。',
         ),
       );
     }
@@ -96,7 +96,7 @@ class AutoRunItem extends ConsumerWidget {
       return ListItem(
         title: Text(appLocalizations.autoRun),
         subtitle: const Text(
-          'Root 后台按保存的运行意图尝试恢复；App 自启依赖已授权 Root 与系统启动条件，无需通过 Android VPN 服务自动启动。',
+          'Root 开机脚本按保存的运行意图恢复代理，手动停止后不会自动连接；无需启动 Android VPN 服务。',
         ),
       );
     }

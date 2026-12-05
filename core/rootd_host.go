@@ -8,3 +8,4 @@ import "os"
 // and a per-data-directory flock in addition to the loopback listener.
 func rootPrivate(os.FileInfo) bool           { return true }
 func rootProcessLock(string) (func(), error) { return func() {}, nil }
+func rootBootTrusted(os.FileInfo) bool       { return true }

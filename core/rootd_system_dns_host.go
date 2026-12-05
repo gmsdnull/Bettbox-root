@@ -4,4 +4,4 @@ package main
 
 import "context"
 
-func rootStartSystemDNS(context.Context) {}
+func rootStartSystemDNS(context.Context, *rootDaemon) {}

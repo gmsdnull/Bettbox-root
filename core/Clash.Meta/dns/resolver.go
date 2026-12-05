@@ -48,6 +48,9 @@ type Resolver struct {
 	cache                 dnsCache
 	policy                []dnsPolicy
 	defaultResolver       *Resolver
+	// All constructed transports, including policy-only clients. Immutable
+	// after NewResolver returns and shared by its normal/proxy/direct views.
+	clients []dnsClient
 }
 
 func (r *Resolver) LookupIPPrimaryIPv4(ctx context.Context, host string) (ips []netip.Addr, err error) {
@@ -391,18 +394,26 @@ func (r *Resolver) Invalid() bool {
 }
 
 func (r *Resolver) ClearCache() {
-	if r != nil && r.cache != nil {
+	if r == nil {
+		return
+	}
+	if r.cache != nil {
 		r.cache.Clear()
+	}
+	// Bootstrap answers can outlive a network change even after transports reset.
+	if r.defaultResolver != nil {
+		r.defaultResolver.ClearCache()
 	}
 }
 
 func (r *Resolver) ResetConnection() {
 	if r != nil {
-		for _, c := range r.main {
-			c.ResetConnection()
+		clients := r.clients
+		if clients == nil {
+			clients = append(append([]dnsClient{}, r.main...), r.fallback...)
 		}
-		for _, c := range r.fallback {
-			c.ResetConnection()
+		for _, client := range clients {
+			client.ResetConnection()
 		}
 		if dr := r.defaultResolver; dr != nil {
 			dr.ResetConnection()
@@ -631,6 +642,18 @@ func NewResolver(config Config) (rs Resolvers) {
 		r.fallbackIPFilters = config.FallbackIPFilter
 		r.fallbackDomainFilters = config.FallbackDomainFilter
 		r.fallbackLazyQuery = config.FallbackLazyQuery
+	}
+	// Policy transports may never occur in main or fallback. Keep the complete
+	// deduplicated construction list so recovery cannot retain their old pools.
+	var clients []dnsClient
+	for _, cached := range nameServerCache {
+		clients = append(clients, cached.dnsClient)
+	}
+	for _, current := range []*Resolver{rs.Resolver, rs.ProxyResolver, rs.DirectResolver} {
+		if current != nil {
+			current.clients = clients
+			current.defaultResolver = defaultResolver
+		}
 	}
 
 	return

@@ -24,3 +24,8 @@ func rootProcessLock(path string) (func(), error) {
 	}
 	return func() { _ = unix.Close(fd) }, nil
 }
+
+// Shared startup directories may be readable, but never writable by other users.
+func rootBootTrusted(st os.FileInfo) bool {
+	return st.Mode().Perm()&0022 == 0 && int(st.Sys().(*syscall.Stat_t).Uid) == os.Geteuid()
+}

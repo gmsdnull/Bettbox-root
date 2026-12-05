@@ -1031,11 +1031,17 @@ func (t *speedTester) latencyOnce(ctx context.Context, client *http.Client, url 
 	if first.IsZero() {
 		first = headers
 	}
-	rtt := float64(first.Sub(wrote).Microseconds())/1000 - parseServerTiming(resp.Header.Get("server-timing"))
-	if rtt <= 0 {
-		rtt = float64(first.Sub(wrote).Microseconds()) / 1000
-	}
+	rtt := speedTestLatencyMillis(first.Sub(wrote), parseServerTiming(resp.Header.Get("server-timing")))
 	return rtt, resp, nil
+}
+
+func speedTestLatencyMillis(elapsed time.Duration, serverTiming float64) float64 {
+	measured := float64(elapsed) / float64(time.Millisecond)
+	rtt := measured - serverTiming
+	if rtt <= 0 {
+		return measured
+	}
+	return rtt
 }
 
 func parseServerTiming(header string) float64 {

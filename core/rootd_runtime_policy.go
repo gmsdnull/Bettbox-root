@@ -17,9 +17,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/metacubex/mihomo/component/resolver"
-	"github.com/metacubex/mihomo/tunnel"
 )
 
 const rootPolicyPoll = 3 * time.Second
@@ -69,11 +66,7 @@ type rootRuntimePolicyState struct {
 
 var rootRuntimePolicyWrite = rootAtomicWrite
 var rootPolicySuspend = handleSuspend
-var rootPolicyResumeConnections = func() {
-	handleCloseConnections()
-	closeIdleOutbounds(tunnel.Proxies(), tunnel.Providers())
-	resolver.ResetConnection()
-}
+var rootPolicyResumeConnections = func() { rootRuntimeResetNetwork() }
 
 func rootParseIPv4(text string) (netip.Addr, bool) {
 	parts := strings.Split(strings.TrimSpace(text), ".")
@@ -409,7 +402,10 @@ func (d *rootDaemon) setDozeSuspended(suspended bool) error {
 	}
 	d.policy.dozeSuspended.Store(suspended)
 	if !suspended {
+		generation := d.networkRecovery.Load()
 		rootPolicyResumeConnections()
+		d.rt.networkGeneration = generation
+		d.refreshSystemDNS()
 	}
 	return nil
 }

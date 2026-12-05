@@ -42,6 +42,8 @@ Root 管理器仅用于授予 `su` 权限。使用 Magisk、KernelSU 或 APatch�
 
 下载 [App Root root.5 预发布版](https://github.com/gmsdnull/Bettbox-root/releases/tag/app-root-1.19.10-root.5)，包含双 ABI debug APK、内置运行包、脱敏验证证据和 SHA-256 校验清单。
 
+本地 `root.6` 休眠与网络恢复修复包位于 `dist/root-doze-fix/`。覆盖安装后，需在「设置 → 应用程序 → Android 连接方式」更新或修复 App Root 服务，确认已安装后台版本为 `1.19.10-root.6`。
+
 1. 安装本分支构建的 `Bettbox-Android-<版本>-app-root-debug.apk`，并导入自己的订阅或配置。
 2. 在 Root 管理器中为 Bettbox 授予 Root 权限。使用 KernelSU 时，请先在其管理器中手动授权。
 3. 打开 Bettbox「设置 → 应用 → Android 连接方式」，点击「部署 App Root 服务」并确认。
@@ -61,7 +63,7 @@ Root 管理器仅用于授予 `su` 权限。使用 Magisk、KernelSU 或 APatch�
 ## 使用须知
 
 - **退出界面不等于停止代理**：需要停止时，请使用首页开关，并确认 Root 内核和网络接管已停止。
-- **设备重启后需重新连接**：当前 App Root 后台不依赖模块开机自启。重启后打开 Bettbox，点击「已授权，连接服务」重新启动或连接后台，并确认运行状态。
+- **重启后按保存的运行意图恢复**：部署或修复 App Root 服务会注册通用 Root 开机脚本；在执行该脚本的 Root 环境中，无需打开 Bettbox 即可恢复控制后台。重启前代理正在运行时自动恢复接管，手动停止后保持停止。若 Root 环境未执行脚本且 Android 启动广播受限，请打开 Bettbox，点击「已授权，连接服务」恢复后台。
 - **避免接管冲突**：运行前先停止其他 VPN 或透明代理。如果装过旧版 Bettbox 模块，请自行停用或卸载；App 不会代为操作旧模块。
 - **Private DNS**：系统使用严格的私人 DNS（指定主机名）时，Root 接管会拒绝启动。请自行选择「自动」或「关闭」后重试，App 不会替你修改该设置。
 - **应用分流的 DNS 边界**：共享 UID 的应用一起生效；启用应用允许/拒绝名单时，共享系统 DNS 会保守直连，可能绕过内核 DNS 规则。不要据此认定所有应用的 DNS 都经过代理。

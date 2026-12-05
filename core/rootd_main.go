@@ -65,6 +65,8 @@ type rootDaemon struct {
 	networkOptions    rootNetworkOptions
 	runtimePolicy     rootRuntimePolicy
 	policy            rootRuntimePolicyState
+	networkRecovery   atomic.Uint64
+	dnsRefresh        chan struct{}
 }
 
 func (d *rootDaemon) record(err error) { d.last = rootPublicError(err) }
@@ -223,6 +225,7 @@ func (d *rootDaemon) run(ctx context.Context) error {
 	defer cancel()
 	d.policy.ctx = ctx
 	d.policy.wake = make(chan struct{}, 1)
+	d.dnsRefresh = make(chan struct{}, 1)
 	defer d.setDozeSuspended(false)
 	unlock, err := rootProcessLock(filepath.Join(d.home, "run", "daemon.lock"))
 	if err != nil {
@@ -241,7 +244,7 @@ func (d *rootDaemon) run(ctx context.Context) error {
 	constant.SetHomeDir(d.home)
 	toolbox.InitTrafficStats(d.home)
 	initRootPackageResolver()
-	rootStartSystemDNS(ctx)
+	rootStartSystemDNS(ctx, d)
 	isInit = true
 	ensureLogSubscriber()
 	isStreamingLogs.Store(true)

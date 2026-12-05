@@ -1,6 +1,6 @@
 id=bettbox
 name=Bettbox Root
-version=1.19.10-root.5
-versionCode=2026112802
+version=1.19.10-root.6
+versionCode=2026120401
 author=Bettbox contributors
 description=Bettbox Root 透明代理服务，支持配置管理、网络工具、应用分流、智能停启、Doze 暂停及 TPROXY/TUN 切换。需要 Android API 24+ 和兼容内核。

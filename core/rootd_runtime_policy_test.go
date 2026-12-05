@@ -272,6 +272,34 @@ func rootPolicyObserve(d *rootDaemon, ips, gateways []netip.Addr, networkOK, dee
 	d.policy.sample.Store(&rootPolicySample{At: at, Network: rootPhysicalNetwork{IPs: ips, Gateways: gateways}, NetworkOK: networkOK, DeepDoze: deep, DozeOK: dozeOK})
 }
 
+func TestRootRuntimeRetriesFailedRestore(t *testing.T) {
+	d, calls := rootPolicyTestDaemon(t)
+	d.intent.DesiredRunning = true
+	attempts := 0
+	rootRuntimeOpen = func(d *rootDaemon) error {
+		attempts++
+		if attempts == 1 {
+			return errors.New("network is not ready yet")
+		}
+		d.rt.ready = true
+		d.rt.failed.Store(false)
+		return nil
+	}
+
+	d.restore()
+	if attempts != 1 || d.rt.ready || calls.opens != 0 {
+		t.Fatalf("initial restore unexpectedly succeeded: attempts=%d status=%+v", attempts, d.publish())
+	}
+	if d.last == nil {
+		t.Fatal("failed restore did not publish an error")
+	}
+
+	d.checkRuntime()
+	if attempts != 2 || !d.rt.ready || !d.rt.networkReady || d.last != nil {
+		t.Fatalf("failed restore was not retried: attempts=%d status=%+v", attempts, d.publish())
+	}
+}
+
 func TestRootSmartStopManualIntentAndRecovery(t *testing.T) {
 	d, calls := rootPolicyTestDaemon(t)
 	d.runtimePolicy = rootRuntimePolicy{SmartAutoStop: true, SmartAutoStopNetworks: "192.168.0.0/16"}

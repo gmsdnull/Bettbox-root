@@ -87,7 +87,7 @@ func TestRootNetworkShellWithoutNATLifecycle(t *testing.T) {
 		for _, nat := range []string{"none", "4", "all"} {
 			t.Run(mode+"/nat="+nat, func(t *testing.T) {
 				sh, harness, base := rootNetworkShellHarness(t)
-				for _, verb := range []string{"up", "status", "up", "status", "down"} {
+				for _, verb := range []string{"up", "status", "up", "status", "down", "up", "status", "down"} {
 					if err := rootRunNetworkShell(t, sh, harness, base, mode, nat, verb, false); err != nil {
 						t.Fatal(err)
 					}
@@ -140,6 +140,81 @@ func TestRootNetworkShellDrainsLegacyNAT(t *testing.T) {
 			}
 			if err := rootRunNetworkShell(t, sh, harness, base, mode, "4", "down", false); err != nil {
 				t.Fatal(err)
+			}
+			rootAssertNetworkShellClean(t, base)
+		})
+	}
+}
+
+func TestRootNetworkShellRepairsShadowedJumps(t *testing.T) {
+	for _, test := range []struct{ mode, family, chain string }{
+		{"tproxy", "4", "OUTPUT"},
+		{"tproxy", "6", "PREROUTING"},
+		{"tun", "6", "OUTPUT"},
+	} {
+		t.Run(test.mode+"/"+test.family+"/"+test.chain, func(t *testing.T) {
+			sh, harness, base := rootNetworkShellHarness(t)
+			if err := rootRunNetworkShell(t, sh, harness, base, test.mode, "none", "up", false); err != nil {
+				t.Fatal(err)
+			}
+			parent := filepath.Join(base, "mock", test.family+".mangle."+test.chain)
+			jump, err := os.ReadFile(parent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const foreignRule = "-j ACCEPT\n"
+			if err := os.WriteFile(parent, append([]byte(foreignRule), jump...), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := rootRunNetworkShell(t, sh, harness, base, test.mode, "none", "status", false); err == nil {
+				t.Fatal("status reported ready with capture shadowed by an earlier rule")
+			}
+			if err := rootRunNetworkShell(t, sh, harness, base, test.mode, "none", "up", false); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(parent)
+			if err != nil || string(got) != string(jump)+foreignRule {
+				t.Fatalf("capture jump was not restored ahead of the preserved foreign rule: %q (%v)", got, err)
+			}
+			if err := rootRunNetworkShell(t, sh, harness, base, test.mode, "none", "status", false); err != nil {
+				t.Fatal(err)
+			}
+			if err := rootRunNetworkShell(t, sh, harness, base, test.mode, "none", "down", false); err != nil {
+				t.Fatal(err)
+			}
+			got, err = os.ReadFile(parent)
+			if err != nil || string(got) != foreignRule {
+				t.Fatalf("stop changed an unrelated firewall rule: %q (%v)", got, err)
+			}
+		})
+	}
+}
+
+func TestRootNetworkShellDrainsDuplicatePolicyRules(t *testing.T) {
+	for _, mode := range []string{"tproxy", "tun"} {
+		t.Run(mode, func(t *testing.T) {
+			sh, harness, base := rootNetworkShellHarness(t)
+			if err := rootRunNetworkShell(t, sh, harness, base, mode, "none", "up", false); err != nil {
+				t.Fatal(err)
+			}
+			for _, family := range []string{"4", "6"} {
+				path := filepath.Join(base, "mock", family+".rule")
+				rule, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, append(rule, rule...), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := rootRunNetworkShell(t, sh, harness, base, mode, "none", "down", false); err != nil {
+				t.Fatal(err)
+			}
+			rootAssertNetworkShellClean(t, base)
+			for _, verb := range []string{"up", "status", "down"} {
+				if err := rootRunNetworkShell(t, sh, harness, base, mode, "none", verb, false); err != nil {
+					t.Fatal(err)
+				}
 			}
 			rootAssertNetworkShellClean(t, base)
 		})

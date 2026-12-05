@@ -222,20 +222,31 @@ policy_rules() {
 
 chain_count() { xt -t "$1" -S "$2" | awk '$1 == "-A" {n++} END {print n+0}'; }
 
+# A jump that exists below a terminal vendor rule does not acquire traffic.
+# Reinstall our jump at the head without changing any unrelated parent rules.
+verify_first_jump() {
+  parent_table=$1; parent_chain=$2; shift 2
+  parent_rules=$(xt -t "$parent_table" -S "$parent_chain") || return 1
+  printf '%s\n' "$parent_rules" | awk -v expected="-A $parent_chain $*" '
+    $1 == "-A" { if (++n == 1) first=$0; if ($0 == expected) hits++ }
+    END { exit !(first == expected && hits == 1) }'
+}
+
 status_one() {
-  xt -t mangle -C OUTPUT -j "$OUT" || return 1
+  verify_first_jump mangle OUTPUT -j "$OUT" || return 1
   policy_rules C || return 1
   [ "$(chain_count mangle "$OUT")" = "$out_rules" ] &&
   [ "$(chain_count mangle "$DNS")" = "$dns_rules" ] || return 1
   if [ "$mode" = tproxy ]; then
     [ "$(chain_count mangle "$IN")" = "$in_rules" ] || return 1
-    xt -t mangle -C PREROUTING -i lo -m mark --mark "$TAG" -j "$IN" || return 1
+    verify_first_jump mangle PREROUTING -i lo -m mark --mark "$TAG" -j "$IN" || return 1
     ipt route show table "$TABLE" | grep -Eq '^local (default|0\.0\.0\.0/0|::/0) dev lo( |$)' || return 1
   else
     tun_up || return 1
     ipt route show table "$TABLE" | grep -Eq "^default dev $TUNDEV( |$)" || return 1
   fi
-  ipt rule show | grep -Eq "^$PREF:.*fwmark $TAG.*lookup $TABLE( |$)"
+  policy_entries=$(ipt rule show) || return 1
+  [ "$(printf '%s\n' "$policy_entries" | grep -Ec "^$PREF:.*fwmark $TAG.*lookup $TABLE( |$)")" = 1 ]
 }
 
 status_all() {
@@ -249,6 +260,16 @@ remove_jump() {
   while xt -t "$table" -C "$chain" "$@" >/dev/null 2>&1; do
     [ "$rounds" -lt 8 ] && xt -t "$table" -D "$chain" "$@" || return 1
     rounds=$((rounds+1))
+  done
+}
+
+remove_policy_rules() {
+  rule_rounds=0
+  while :; do
+    policy_entries=$(ipt rule show) || return 1
+    printf '%s\n' "$policy_entries" | grep -Eq "^$PREF:.*fwmark $TAG.*lookup $TABLE( |$)" || return 0
+    [ "$rule_rounds" -lt 8 ] && ipt rule del pref "$PREF" fwmark "$TAG" lookup "$TABLE" || return 1
+    rule_rounds=$((rule_rounds+1))
   done
 }
 
@@ -272,9 +293,7 @@ cleanup_one() {
     remove_jump nat OUTPUT -j "$DNS" || result=1
   fi
   remove_jump mangle PREROUTING -i lo -m mark --mark "$TAG" -j "$IN" || result=1
-  if ipt rule show | grep -Eq "^$PREF:.*fwmark $TAG.*lookup $TABLE( |$)"; then
-    ipt rule del pref "$PREF" fwmark "$TAG" lookup "$TABLE" || result=1
-  fi
+  remove_policy_rules || result=1
   # Either strategy may have been installed by an earlier run; drain both.
   if ipt route show table "$TABLE" 2>/dev/null | grep -Eq '^local (default|0\.0\.0\.0/0|::/0) dev lo( |$)'; then
     ipt route del local "$default" dev lo table "$TABLE" || result=1

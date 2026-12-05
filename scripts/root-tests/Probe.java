@@ -51,6 +51,11 @@ public final class Probe extends Instrumentation {
                     case "dns6UdpAny": dns(false, "2001:db8::53", false); break;
                     case "dns6TcpAny": dns(true, "2001:db8::53", false); break;
                     case "systemDns": systemDns(); break;
+                    case "jd": https("https://m.jd.com/"); break;
+                    case "jdItem": https("https://item.m.jd.com/"); break;
+                    case "google": https("https://www.google.com/generate_204"); break;
+                    case "telegram": https("https://telegram.org/"); break;
+                    case "telegramWeb": https("https://web.telegram.org/"); break;
                     case "noCapture":
                         try { http("203.0.113.9"); }
                         catch (IOException expected) { break; }
@@ -101,6 +106,29 @@ public final class Probe extends Instrumentation {
             }
         } finally {
             lookup.cancel(true);
+        }
+    }
+
+    private void https(String address) throws IOException {
+        URL url = new URL(address);
+        long started = System.nanoTime();
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
+        connection.setConnectTimeout(10000);
+        connection.setReadTimeout(10000);
+        connection.setInstanceFollowRedirects(false);
+        connection.setRequestProperty("Connection", "close");
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36");
+        try {
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 400) throw new IOException(url.getHost() + " HTTP " + status);
+            if (status == 200) {
+                try (InputStream body = connection.getInputStream()) {
+                    if (body.read() < 0) throw new IOException("empty HTTPS response");
+                }
+            }
+            progress(url.getHost() + " HTTPS " + status + " ms=" + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) + "\n");
+        } finally {
+            connection.disconnect();
         }
     }
 

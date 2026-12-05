@@ -48,8 +48,14 @@ ipt() {
   fake_ip_file="$base/mock/$family.$fake_ip_kind"
   case "$fake_ip_kind:$fake_ip_action" in
     rule:show|route:show) [ ! -f "$fake_ip_file" ] || cat "$fake_ip_file" ;;
-    rule:add) printf '%s\n' "$PREF: from all fwmark $TAG lookup $TABLE" > "$fake_ip_file" ;;
-    rule:del|route:del) : > "$fake_ip_file" ;;
+    rule:add) printf '%s\n' "$PREF: from all fwmark $TAG lookup $TABLE" >> "$fake_ip_file" ;;
+    rule:del)
+      fake_rule="$PREF: from all fwmark $TAG lookup $TABLE"
+      [ -f "$fake_ip_file" ] && grep -Fqx -- "$fake_rule" "$fake_ip_file" || return 1
+      awk -v target="$fake_rule" '!removed && $0 == target {removed=1; next} {print}' "$fake_ip_file" > "$fake_ip_file.tmp"
+      mv "$fake_ip_file.tmp" "$fake_ip_file"
+      ;;
+    route:del) : > "$fake_ip_file" ;;
     route:add)
       if [ "$1" = local ]; then printf '%s\n' 'local default dev lo' > "$fake_ip_file"
       else printf '%s\n' "default dev $TUNDEV" > "$fake_ip_file"; fi

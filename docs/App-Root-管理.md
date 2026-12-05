@@ -4,7 +4,7 @@
 
 Bettbox 只通过 App 自主管理 Root 后台：APK 内包含双架构 daemon、网络脚本和所需规则数据。用户在 Android 连接设置中明确操作后，App 校验 payload 的 SHA-256，再通过 `su` 将当前版本部署到 `/data/adb/bettbox/app-runtime/releases/` 并启动独立 supervisor。
 
-此流程**不安装、不依赖、不启停或卸载 Magisk、KernelSU、APatch 模块**，也不调用这些管理器的模块安装命令。Root 管理器仅负责给 Bettbox App 授予 `su` 权限；使用 KernelSU 时，需先在其管理器中手动授权。
+此流程**不安装、不依赖、不启停或卸载 Magisk、KernelSU、APatch 模块**，也不调用这些管理器的模块安装命令。Root 管理器负责给 Bettbox App 授予 `su` 权限；部署时另行注册通用 Root 开机脚本，不需要 Bettbox 模块。使用 KernelSU 时，需先在其管理器中手动授权。
 
 ## 使用流程
 
@@ -12,15 +12,15 @@ Bettbox 只通过 App 自主管理 Root 后台：APK 内包含双架构 daemon�
 2. 在 Root 管理器中为 Bettbox App 单独授予 Root 权限。
 3. 打开 Bettbox「设置 -> 应用 -> Android connection」，点击「部署 App Root 服务」并确认。
 4. 部署完成后立即生效，无需重启。启用 Root 模式，再点击「已授权，连接服务」建立配对并查看状态。
-5. 重启设备后 App Root 后台不会由模块自启；打开 Bettbox 并点「已授权，连接服务」即可重新启动/连接 App 管理的后台。
+5. 部署或修复服务后，在执行 `/data/adb/service.d/bettbox-app-root.sh` 的 Root 环境中，重启可自动恢复控制后台，Android 启动广播作为备用入口。后台按保存的运行意图恢复：重启前正在运行则恢复接管，手动停止后保持停止。若两种入口均受环境限制，打开 Bettbox 并点「已授权，连接服务」即可恢复后台。
 
 如果设备上仍装有旧版 Bettbox 模块，App 不会自动停用或删除它。请先在 Root 管理器中自行停用/卸载旧版，避免两个后台竞争同一网络资源。
 
 ## 管理行为
 
-- **部署 / 更新 / 修复**：仅替换 Bettbox App 管理的版本目录，部署失败时恢复先前 App 版本；保存的配置及规则数据不清除。
+- **部署 / 更新 / 修复**：替换 Bettbox App 管理的版本目录，并注册或更新通用 Root 开机脚本；部署失败时恢复先前 App 版本及其启动项。保存的配置及规则数据不清除。
 - **连接服务**：通过 `su` 启动 App supervisor 并生成/读取 App Root 配对令牌；不走模块 bootstrap。
-- **卸载 App Root 服务**：先停止 Root 接管和 supervisor，再移除 `/data/adb/bettbox/app-runtime`；保留其余 Root 数据和配置，无需重启。
+- **卸载 App Root 服务**：先停止 Root 接管和 supervisor，再移除 `/data/adb/bettbox/app-runtime` 及 Bettbox 自己的通用 Root 开机脚本；保留其余 Root 数据和配置，无需重启。
 - **VPN / Root 切换**：在切换前验证旧后端已停止，避免 VPN 与 Root 同时接管。
 - **App 被卸载**：App supervisor 监测到其所属 App 包消失后会自行停止并清理网络接管。
 
@@ -63,3 +63,22 @@ root.5 保留透明 DNS 独立 UDP 回包和 TUN 分发修复，并为独立 Roo
 受控 DNS 上游固定为本地 fixture，因此零 DNS 载荷结论只说明这组探针请求没有绕过接管。原订阅的 `system` 上游会按配置正常出站。MuMu 的 wlan0 是虚拟接口；IPv6 通过临时文档地址路由验证接管，未验证 IPv6 公网连通性。原 Redmi K40 Pro+ 已断开 USB，其 root.5 更新、原配置 DNS 复测和旧测试文件清理未在本次完成。
 
 构建产物为 `dist/app-root/Bettbox-Android-1.19.10-root.5-app-root-debug.apk`，版本码为 `2026112802`。APK、内置运行包、构建记录、校验清单及脱敏验证证据压缩包见 [root.5 发布页](https://github.com/gmsdnull/Bettbox-root/releases/tag/app-root-1.19.10-root.5)。证据压缩包内的 `validation/report.json` 为完整报告，不包含订阅、配置备份或配对密钥。
+
+## 开机恢复补充验收（2026-12-03）
+
+在 MuMu Android 15 / x86_64 中，通过 App 内「修复 App Root 服务」部署本轮后台；设备上的 `bettboxd` SHA-256 与本地构建产物一致，通用 Root 开机脚本已注册。
+
+- **运行中重启**：实际执行 `adb reboot`，确认系统启动标识变化；未打开 App 界面、手动发送启动广播或手动启动服务，控制后台、内核与 TPROXY 自动恢复。
+- **手动停止后重启**：先通过首页开关停止，再实际重启；控制后台自动恢复，`desiredRunning`、`coreReady`、`networkReady` 均保持 `false`，未重新接管网络。两次重启均保留原配置及修订号 22。
+- **验收后恢复**：通过首页开关重新启动原配置，配置重新提交后修订号为 23；控制后台、内核及网络均就绪，错误字段为空。
+- **回归检查**：Go 全量 395 项（含子测试）、Flutter Root 42 项及相关 Dart 静态检查通过。规则预加载测试另连续运行 100 次通过；此前的 Windows 临时目录清理失败在本轮未复现。
+
+## root.6 休眠与默认网络恢复（2026-12-04）
+
+root.6 为独立 Root 后台补齐默认网络变化恢复：同时记录 Android 默认网络编号和 DNS 地址，即使断开重连后 DNS 地址相同，也会通知后台刷新。恢复操作在后台已有的串行操作锁内执行；手动停止时不会因网络变化自动启动。
+
+退出 Doze 暂停、重新启动、默认网络变化及接管规则修复时，会刷新接口缓存、连接和空闲出站，并重置 DNS 连接。DNS 清理覆盖普通解析、节点解析、直连解析、策略专用加密 DNS 连接及其引导域名缓存；Fake-IP 映射保留。
+
+本地构建包为 `dist/root-doze-fix/Bettbox-Android-1.19.10-root.6-app-root-debug.apk`，版本码 `2026120401`，包含 ARM64 和 x86_64 后台。覆盖安装后，务必在「设置 → 应用程序 → Android 连接方式」点击「更新 / 修复 App Root 服务」，确认内置版本与已安装版本均为 `1.19.10-root.6`；仅安装 APK 不会更新正在运行的旧后台。
+
+本轮构建、设备测试及配置恢复结果保存在 `dist/root-doze-fix/验证记录.md` 和 `validation/mumu/report.json`。MuMu 的强制深度休眠和 Wi-Fi 重连用于验证恢复路径，实体手机数小时熄屏、厂商后台管理和登录态 App 页面仍需在手机上复测。

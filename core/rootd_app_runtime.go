@@ -363,7 +363,7 @@ func rootAppRestore(home, executable, network string) error {
 		}
 	}
 	previous := values["previous_release"]
-	if rootcontrol.IsHex(previous, 16) && previous != filepath.Base(filepath.Dir(executable)) {
+	if rootcontrol.IsHex(previous, 16) {
 		old := filepath.Join(home, "app-runtime", "releases", previous)
 		oldBin, oldNetwork := filepath.Join(old, "bettboxd"), filepath.Join(old, "network.sh")
 		if err := rootAppPaths(home, oldBin, oldNetwork); err != nil {
@@ -378,6 +378,9 @@ func rootAppRestore(home, executable, network string) error {
 		fmt.Println("BETTBOX_ROOT_RESTORED:1")
 		return nil
 	}
+	if err := rootAppRemoveBoot(home); err != nil {
+		return err
+	}
 	_ = os.Remove(filepath.Join(home, "app-runtime", "active"))
 	_ = os.Remove(filepath.Join(home, "app-runtime", "owner"))
 	fmt.Println("BETTBOX_ROOT_RESTORED:1")
@@ -386,6 +389,9 @@ func rootAppRestore(home, executable, network string) error {
 
 func rootAppUninstall(home string) error {
 	if err := rootAppStop(home); err != nil {
+		return err
+	}
+	if err := rootAppRemoveBoot(home); err != nil {
 		return err
 	}
 	if err := os.RemoveAll(filepath.Join(home, "app-runtime")); err != nil {
@@ -424,6 +430,12 @@ func rootAppMain(verb, home, network string) error {
 	case "app-uninstall":
 		return rootAppUninstall(home)
 	default:
+		if !rootAppOwnerPresent(home) {
+			return errors.New("App Root owner is no longer installed")
+		}
+		if err := rootAppInstallBoot(home); err != nil {
+			return fmt.Errorf("register App Root startup: %w", err)
+		}
 		if err := rootAppLaunch(home, executable, network); err != nil {
 			return err
 		}

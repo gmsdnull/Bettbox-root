@@ -196,7 +196,7 @@ func localPingDialer(dst netip.Addr, started *time.Time) *net.Dialer {
 }
 
 func localPingMillis(d time.Duration) float64 {
-	return float64(d.Microseconds()) / 1000
+	return float64(d) / float64(time.Millisecond)
 }
 
 type localTCPProber struct {

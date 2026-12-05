@@ -34,15 +34,16 @@ var rootRuntimeFirewall = (*rootDaemon).firewall
 type rootDNSService struct{ service resolver.Service }
 
 type rootRuntime struct {
-	listeners    []io.Closer
-	dns          atomic.Pointer[rootDNSService]
-	failed       atomic.Bool
-	ready        bool
-	networkReady bool
-	since        int64
-	prepared     *rootPrepared
-	dnsContext   context.Context
-	cancelDNS    context.CancelFunc
+	listeners         []io.Closer
+	dns               atomic.Pointer[rootDNSService]
+	failed            atomic.Bool
+	ready             bool
+	networkReady      bool
+	since             int64
+	prepared          *rootPrepared
+	dnsContext        context.Context
+	cancelDNS         context.CancelFunc
+	networkGeneration uint64
 }
 
 func (d *rootDaemon) firewall(verb string) error {
@@ -245,6 +246,10 @@ func (d *rootDaemon) startRuntimeFor(intent rootIntent) error {
 	if d.smartPolicyBlocked(intent.DesiredRunning) || !intent.DesiredRunning {
 		return d.enforceRuntimePolicy(intent.DesiredRunning)
 	}
+	if !d.rt.ready || d.rt.failed.Load() {
+		d.resetNetworkState("start")
+		d.refreshSystemDNS()
+	}
 	if err := rootRuntimeOpen(d); err != nil {
 		return err
 	}
@@ -258,17 +263,22 @@ func (d *rootDaemon) startRuntimeFor(intent rootIntent) error {
 	return d.updateDoze(intent.DesiredRunning)
 }
 
-// Runs only under the daemon operation lock. A netd reset can remove jumps or
-// rules; repair once per continuous failure and fail open if it fails again.
+// Runs under the daemon operation lock. A netd reset can remove jumps or
+// rules; boot-time network races are retried without user repair.
 func (d *rootDaemon) checkRuntime() {
 	if err := d.reconcileRuntimePolicy(); err != nil {
 		d.record(err)
 		return
 	}
-	if !d.intent.DesiredRunning {
+	if !d.intent.DesiredRunning || d.policy.smartStopped || d.policy.waiting {
 		return
 	}
 	if !d.rt.ready {
+		if err := d.startRuntime(); err != nil {
+			d.record(err)
+			return
+		}
+		d.record(nil)
 		return
 	}
 	if d.rt.failed.Load() {
@@ -278,7 +288,11 @@ func (d *rootDaemon) checkRuntime() {
 		}
 		return
 	}
+	if !d.policy.dozeSuspended.Load() && d.rt.networkGeneration != d.networkRecovery.Load() {
+		d.resetNetworkState("default network/DNS changed")
+	}
 	if d.network == "" {
+		d.record(nil)
 		return
 	}
 	if err := rootRuntimeFirewall(d, "status"); err != nil {
@@ -290,7 +304,9 @@ func (d *rootDaemon) checkRuntime() {
 			}
 			return
 		}
-		resolver.ResetConnection()
+		d.resetNetworkState("capture repair")
+		d.refreshSystemDNS()
 	}
 	d.rt.networkReady = true
+	d.record(nil)
 }

@@ -58,6 +58,39 @@ func TestLatencyStats(t *testing.T) {
 	if latency != 13 || jitter != (4.0+2+8)/3 {
 		t.Fatalf("latencyStats = %v, %v", latency, jitter)
 	}
+	latency, jitter = latencyStats([]float64{0, 0, 0})
+	if latency != 0 || jitter != 0 {
+		t.Fatalf("zero latencyStats = %v, %v", latency, jitter)
+	}
+	latency, jitter = latencyStats([]float64{0, 0.0005, 0})
+	if latency != 0 || jitter != 0.0005 {
+		t.Fatalf("latencyStats must retain zero samples: %v, %v", latency, jitter)
+	}
+}
+
+func TestSpeedTestLatencyMillis(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		elapsed      time.Duration
+		serverTiming float64
+		want         float64
+	}{
+		{name: "zero", elapsed: 0, want: 0},
+		{name: "nanosecond", elapsed: time.Nanosecond, want: 0.000001},
+		{name: "sub-microsecond", elapsed: 500 * time.Nanosecond, want: 0.0005},
+		{name: "fractional microsecond", elapsed: 1500 * time.Nanosecond, want: 0.0015},
+		{name: "server timing", elapsed: 500 * time.Nanosecond, serverTiming: 0.00025, want: 0.00025},
+		{name: "equal server timing", elapsed: 500 * time.Nanosecond, serverTiming: 0.0005, want: 0.0005},
+		{name: "excess server timing", elapsed: 500 * time.Nanosecond, serverTiming: 1, want: 0.0005},
+		{name: "zero fallback", elapsed: 0, serverTiming: 1, want: 0},
+		{name: "negative measurement", elapsed: -time.Nanosecond, want: -0.000001},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := speedTestLatencyMillis(tc.elapsed, tc.serverTiming); got != tc.want {
+				t.Fatalf("speedTestLatencyMillis(%v, %v) = %v, want %v", tc.elapsed, tc.serverTiming, got, tc.want)
+			}
+		})
+	}
 }
 
 func TestSpeedTestParsers(t *testing.T) {
@@ -80,6 +113,65 @@ type speedTestRoundTripFunc func(*mhttp.Request) (*mhttp.Response, error)
 
 func (f speedTestRoundTripFunc) RoundTrip(req *mhttp.Request) (*mhttp.Response, error) {
 	return f(req)
+}
+
+func TestMeasureLatencySamples(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		failAt int
+		want   int
+	}{
+		{name: "successful", want: 3},
+		{name: "one failed request", failAt: 2, want: 2},
+		{name: "all failed requests", failAt: -1, want: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls, progressed := 0, 0
+			tester := &speedTester{latency: &mhttp.Client{Transport: speedTestRoundTripFunc(func(req *mhttp.Request) (*mhttp.Response, error) {
+				calls++
+				if tc.failAt < 0 || calls == tc.failAt {
+					return nil, fmt.Errorf("latency request failed")
+				}
+				return &mhttp.Response{StatusCode: mhttp.StatusOK, Body: io.NopCloser(strings.NewReader("ok")), Request: req}, nil
+			})}}
+			target := &speedTestTarget{latencyURL: "http://speed.test/latency"}
+			samples := tester.measureLatency(context.Background(), target, 3, func(done int) {
+				progressed++
+				if done != progressed {
+					t.Fatalf("progress = %d, want %d", done, progressed)
+				}
+			})
+			if calls != 3 || progressed != 3 || len(samples) != tc.want || tester.bytes.Load() != int64(2*tc.want) {
+				t.Fatalf("calls=%d progress=%d samples=%v bytes=%d, want %d successful samples", calls, progressed, samples, tester.bytes.Load(), tc.want)
+			}
+			for _, rtt := range samples {
+				if !validTestRTT(rtt) {
+					t.Fatalf("invalid latency sample: %v", rtt)
+				}
+			}
+		})
+	}
+}
+
+func TestSpeedTesterRejectsMissingLatencySamples(t *testing.T) {
+	calls := 0
+	tester := &speedTester{
+		params: SpeedTestParams{Protocol: speedTestProtocolTCP},
+		direct: true,
+		latency: &mhttp.Client{Transport: speedTestRoundTripFunc(func(*mhttp.Request) (*mhttp.Response, error) {
+			calls++
+			return nil, fmt.Errorf("latency request failed")
+		})},
+		prepare: func(context.Context, *speedTester) (*speedTestTarget, error) {
+			return &speedTestTarget{latencyURL: "http://speed.test/latency", server: &SpeedTestServer{Ip: "127.0.0.1"}}, nil
+		},
+	}
+	if err := tester.execute(context.Background()); err != errSpeedTestBlocked {
+		t.Fatalf("execute with no latency samples = %v, want %v", err, errSpeedTestBlocked)
+	}
+	if state := tester.snapshot(); calls != speedTestLatencyCount || state.Phase != speedTestPhaseLatency || state.Bytes != 0 {
+		t.Fatalf("missing samples must stop after %d latency attempts: calls=%d state=%+v", speedTestLatencyCount, calls, state)
+	}
 }
 
 func TestCloudflareCountryFromColo(t *testing.T) {
@@ -155,7 +247,7 @@ func TestSpeedTesterRunsAllPhases(t *testing.T) {
 	if state.Error != "" || state.Phase != speedTestPhaseDone {
 		t.Fatalf("unexpected state %+v", state)
 	}
-	if state.Download <= 0 || state.Upload <= 0 || state.Latency <= 0 {
+	if state.Download <= 0 || state.Upload <= 0 || !validTestRTT(state.Latency) {
 		t.Fatalf("missing metrics %+v", state)
 	}
 	if !state.Direct || state.Outbound == nil || state.Outbound.Chains[0] != "DIRECT" {
@@ -260,7 +352,7 @@ func TestQuicClientRoundTrip(t *testing.T) {
 		}
 	})
 	rtt, resp, err := tester.latencyOnce(context.Background(), client, url+"/")
-	if err != nil || rtt <= 0 || resp.ProtoMajor != 3 {
+	if err != nil || !validTestRTT(rtt) || resp == nil || resp.StatusCode != mhttp.StatusOK || resp.ProtoMajor != 3 {
 		t.Fatalf("quic round trip failed: rtt=%v err=%v resp=%v", rtt, err, resp)
 	}
 }

@@ -159,6 +159,25 @@ void main() {
     );
   });
 
+  test('Root runtime is not running until network capture is ready', () {
+    final status = RootStatus.fromData({
+      'controlAlive': true,
+      'coreReady': true,
+      'networkReady': false,
+      'desiredRunning': true,
+      'runningSince': 12345,
+      'instanceId': 'server-one',
+      'revision': 1,
+      'profileId': 'profile',
+      'profileName': 'Profile',
+      'mode': 'rule',
+      'networkMode': 'tproxy',
+      'selected': <String, String>{},
+    });
+    expect(status.isRunning, isFalse);
+    expect(status.needsStop, isTrue);
+  });
+
   test(
     'App Root install uses one runtime channel without module fallback',
     () async {

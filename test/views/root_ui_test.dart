@@ -205,12 +205,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Root 自动启动显示授权和系统条件并保留统计开关', (tester) async {
+  testWidgets('Root 自动启动显示开机脚本与运行意图并保留统计开关', (tester) async {
     await _pump(
       tester,
       const Column(children: [AutoLaunchItem(), AutoRunItem(), UsageItem()]),
     );
-    expect(find.textContaining('App 自启依赖已授权 Root 与系统启动条件'), findsNWidgets(2));
+    expect(find.textContaining('注册 Root 开机脚本'), findsOneWidget);
+    expect(find.textContaining('手动停止后不会自动连接'), findsOneWidget);
     expect(find.textContaining('由模块'), findsNothing);
     expect(find.byType(Switch), findsOneWidget);
     final toggle = tester.widget<Switch>(find.byType(Switch));

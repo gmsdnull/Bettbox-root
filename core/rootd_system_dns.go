@@ -136,37 +136,44 @@ func rootParseNetworkDNS(data []byte, netID uint64) ([]string, error) {
 	return servers, nil
 }
 
+type rootSystemDNSSnapshot struct {
+	NetworkID uint64
+	Servers   []string
+}
+
 // The command and service names are fixed here; no profile or RPC can supply
 // an executable or command argument. The Android caller supplies the bounded
 // rootReadPolicyCommand implementation, while host tests supply dump fixtures.
-func rootSampleSystemDNS(ctx context.Context, read func(context.Context, string, ...string) ([]byte, error)) ([]string, error) {
+func rootSampleSystemDNS(ctx context.Context, read func(context.Context, string, ...string) ([]byte, error)) (snapshot rootSystemDNSSnapshot, err error) {
 	connectivity, err := read(ctx, "/system/bin/dumpsys", "connectivity")
 	if err != nil {
-		return nil, err
+		return snapshot, err
 	}
-	netID, err := rootParseDefaultNetwork(connectivity)
+	snapshot.NetworkID, err = rootParseDefaultNetwork(connectivity)
 	if err != nil {
-		return nil, err
+		return snapshot, err
 	}
 	resolver, err := read(ctx, "/system/bin/dumpsys", "dnsresolver")
 	if err != nil {
-		return nil, err
+		return snapshot, err
 	}
-	return rootParseNetworkDNS(resolver, netID)
+	snapshot.Servers, err = rootParseNetworkDNS(resolver, snapshot.NetworkID)
+	return snapshot, err
 }
 
-type rootSystemDNSSampler func(context.Context) ([]string, error)
+type rootSystemDNSSampler func(context.Context) (rootSystemDNSSnapshot, error)
 
 type rootSystemDNSState struct {
 	servers     []string
+	networkID   uint64
 	initialized bool
 }
 
-func (s *rootSystemDNSState) refresh(ctx context.Context, sample rootSystemDNSSampler, publish func([]string)) {
+func (s *rootSystemDNSState) refresh(ctx context.Context, sample rootSystemDNSSampler, publish func(rootSystemDNSSnapshot)) {
 	if ctx.Err() != nil {
 		return
 	}
-	servers, err := sample(ctx)
+	snapshot, err := sample(ctx)
 	if ctx.Err() != nil {
 		return
 	}
@@ -176,22 +183,23 @@ func (s *rootSystemDNSState) refresh(ctx context.Context, sample rootSystemDNSSa
 			// overwrite the last successful sample with guessed DNS servers.
 			return
 		}
-		servers = nil
+		snapshot.Servers = nil
 	}
-	servers = slices.Clone(servers)
+	servers := slices.Clone(snapshot.Servers)
 	slices.Sort(servers)
 	servers = slices.Compact(servers)
-	if s.initialized && slices.Equal(s.servers, servers) {
+	if s.initialized && s.networkID == snapshot.NetworkID && slices.Equal(s.servers, servers) {
 		return
 	}
-	s.servers, s.initialized = slices.Clone(servers), true
-	publish(servers)
-	log.Printf("system DNS servers updated: count=%d", len(servers))
+	s.servers, s.networkID, s.initialized = slices.Clone(servers), snapshot.NetworkID, true
+	snapshot.Servers = servers
+	publish(snapshot)
+	log.Printf("system network/DNS updated: network=%d servers=%d", snapshot.NetworkID, len(servers))
 }
 
 // The initial refresh completes before returning to the daemon's restore path.
 // Cancellation also interrupts any bounded Android command already in flight.
-func rootStartSystemDNSWatcher(ctx context.Context, sample rootSystemDNSSampler, publish func([]string), interval time.Duration) <-chan struct{} {
+func rootStartSystemDNSWatcher(ctx context.Context, sample rootSystemDNSSampler, publish func(rootSystemDNSSnapshot), wake <-chan struct{}, interval time.Duration) <-chan struct{} {
 	var state rootSystemDNSState
 	state.refresh(ctx, sample, publish)
 	done := make(chan struct{})
@@ -204,8 +212,9 @@ func rootStartSystemDNSWatcher(ctx context.Context, sample rootSystemDNSSampler,
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				state.refresh(ctx, sample, publish)
+			case <-wake:
 			}
+			state.refresh(ctx, sample, publish)
 		}
 	}()
 	return done
