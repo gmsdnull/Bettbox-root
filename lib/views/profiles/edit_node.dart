@@ -432,22 +432,29 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
     if (_role != NodeRole.landing) ..._nodeRegions,
   };
 
-  Future<void> _handlePickFront() async {
+  Future<void> _handlePickFront({bool managed = false}) async {
+    final selected = managed ? _managed : _binding;
+    if (selected == null) return;
     final front = await showFrontPicker(
-      selected: _binding?.front ?? '',
+      selected: selected.front ?? '',
       groups: ref.read(currentGroupsStateProvider).value,
       excluded: {for (final node in _nodes) node.name},
     );
-    final binding = _binding;
+    final binding = managed ? _managed : _binding;
     if (front == null || binding == null || !mounted) return;
     setState(() {
-      _binding = binding.copyWith(
+      final updated = binding.copyWith(
         front: front,
         groups: [
           for (final item in binding.groups)
             if (item != front) item,
         ],
       );
+      if (managed) {
+        _managed = updated;
+      } else {
+        _binding = updated;
+      }
     });
   }
 
@@ -633,6 +640,7 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
                 : null,
             landing: landing,
             defaults: _managedDefaults,
+            onPickFront: () => _handlePickFront(managed: true),
             onChanged: (value) => setState(() => _managed = value),
           ),
         ),
@@ -675,7 +683,7 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
                           group.name != GroupName.GLOBAL.name)
                         group.name,
                   ],
-                  onPickFront: _handlePickFront,
+                  onPickFront: () => _handlePickFront(),
                   onChanged: (value) => setState(() => _binding = value),
                 ),
         ),
