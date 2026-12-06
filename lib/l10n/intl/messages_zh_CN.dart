@@ -697,6 +697,12 @@ class MessageLookup extends MessageLookupByLibrary {
     "fourColumns": MessageLookupByLibrary.simpleMessage("四列"),
     "frontMissing": m20,
     "frontProxy": MessageLookupByLibrary.simpleMessage("前置代理"),
+    "proxyDialerDescription": MessageLookupByLibrary.simpleMessage("仅对当前配置生效。订阅更新后，只要节点名称不变，就会保留此设置。"),
+    "proxyDialerInherit": MessageLookupByLibrary.simpleMessage("恢复订阅设置"),
+    "proxyDialerNone": MessageLookupByLibrary.simpleMessage("不使用前置代理"),
+    "proxyDialerUnavailable": MessageLookupByLibrary.simpleMessage("前置节点已不存在，请重新选择。"),
+    "proxyDialerCycle": MessageLookupByLibrary.simpleMessage("此选择会形成代理回路，请选择其他节点。"),
+    "proxyDialerProfileChanged": MessageLookupByLibrary.simpleMessage("当前配置已改变，请重新打开前置代理设置。"),
     "frontUdpUnsupported": MessageLookupByLibrary.simpleMessage(
       "当前前置节点不支持UDP，请检查配置",
     ),

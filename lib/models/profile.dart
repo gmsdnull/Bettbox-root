@@ -79,6 +79,7 @@ abstract class Profile with _$Profile {
     @Default({}) Map<String, SubscriptionInfo> providerSubscriptions,
     @Default(true) bool autoUpdate,
     @Default({}) SelectedMap selectedMap,
+    @Default({}) Map<String, String> proxyDialers,
     @Default({}) Set<String> unfoldSet,
     @Default(OverrideData()) OverrideData overrideData,
     @JsonKey(includeToJson: false, includeFromJson: false)

@@ -25,6 +25,8 @@ type overrideSchema struct {
 	AdditionalSuffix *string                   `provider:"additional-suffix,omitempty"`
 	ProxyName        []overrideProxyNameSchema `provider:"proxy-name,omitempty"`
 	OverrideExpr     []OverrideExpr            `provider:"override-expr,omitempty"`
+
+	ProxyDialers map[string]string `provider:"proxy-dialers,omitempty"`
 }
 
 type overrideProxyNameSchema struct {
@@ -91,6 +93,11 @@ func (o *overrideSchema) Apply(mapping map[string]any) error {
 	for idx, expr := range o.OverrideExpr {
 		if err := expr.Apply(mapping); err != nil {
 			return fmt.Errorf("override-expr[%d] %q: %w", idx, expr.String(), err)
+		}
+	}
+	if name, ok := mapping["name"].(string); ok {
+		if front, exists := o.ProxyDialers[name]; exists {
+			mapping["dialer-proxy"] = front
 		}
 	}
 

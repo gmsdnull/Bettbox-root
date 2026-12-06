@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 
 	C "github.com/metacubex/mihomo/constant"
+	P "github.com/metacubex/mihomo/constant/provider"
 )
 
 type Tunnel interface {
@@ -19,28 +21,54 @@ type byNameProxyDialer struct {
 	tunnel    C.Tunnel
 }
 
-func (d byNameProxyDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+type dialerPathKey struct{}
+
+func (d byNameProxyDialer) resolve(ctx context.Context) (context.Context, C.Proxy, error) {
 	tunnel, _ := d.tunnel.(Tunnel)
 	if tunnel == nil {
-		return nil, fmt.Errorf("tunnel is invalid, must be proxydialer.Tunnel, but got: %T", d.tunnel)
+		return ctx, nil, fmt.Errorf("tunnel is invalid, must be proxydialer.Tunnel, but got: %T", d.tunnel)
 	}
-	proxies := tunnel.Proxies()
-	proxy, ok := proxies[d.proxyName]
-	if !ok {
-		return nil, fmt.Errorf("proxyName[%s] not found", d.proxyName)
+	path, _ := ctx.Value(dialerPathKey{}).([]string)
+	if slices.Contains(path, d.proxyName) {
+		return ctx, nil, fmt.Errorf("circular dialer-proxy dependency at %q", d.proxyName)
+	}
+	ctx = context.WithValue(ctx, dialerPathKey{}, append(slices.Clone(path), d.proxyName))
+	if proxy, ok := tunnel.Proxies()[d.proxyName]; ok {
+		return ctx, proxy, nil
+	}
+	if source, ok := d.tunnel.(interface {
+		Providers() map[string]P.ProxyProvider
+	}); ok {
+		var found C.Proxy
+		for _, provider := range source.Providers() {
+			for _, proxy := range provider.Proxies() {
+				if proxy.Name() == d.proxyName {
+					if found != nil && found != proxy {
+						return ctx, nil, fmt.Errorf("front proxy name %q is ambiguous across providers", d.proxyName)
+					}
+					found = proxy
+				}
+			}
+		}
+		if found != nil {
+			return ctx, found, nil
+		}
+	}
+	return ctx, nil, fmt.Errorf("proxyName[%s] not found", d.proxyName)
+}
+
+func (d byNameProxyDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	ctx, proxy, err := d.resolve(ctx)
+	if err != nil {
+		return nil, err
 	}
 	return New(proxy, true).DialContext(ctx, network, address)
 }
 
 func (d byNameProxyDialer) ListenPacket(ctx context.Context, network, address string, rAddrPort netip.AddrPort) (net.PacketConn, error) {
-	tunnel, _ := d.tunnel.(Tunnel)
-	if tunnel == nil {
-		return nil, fmt.Errorf("tunnel is invalid, must be proxydialer.Tunnel, but got: %T", d.tunnel)
-	}
-	proxies := tunnel.Proxies()
-	proxy, ok := proxies[d.proxyName]
-	if !ok {
-		return nil, fmt.Errorf("proxyName[%s] not found", d.proxyName)
+	ctx, proxy, err := d.resolve(ctx)
+	if err != nil {
+		return nil, err
 	}
 	return New(proxy, true).ListenPacket(ctx, network, address, rAddrPort)
 }

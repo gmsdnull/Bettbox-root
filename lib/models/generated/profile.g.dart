@@ -50,6 +50,11 @@ _Profile _$ProfileFromJson(Map<String, dynamic> json) => _Profile(
         (k, e) => MapEntry(k, e as String),
       ) ??
       const {},
+  proxyDialers:
+      (json['proxyDialers'] as Map<String, dynamic>?)?.map(
+        (k, e) => MapEntry(k, e as String),
+      ) ??
+      const {},
   unfoldSet:
       (json['unfoldSet'] as List<dynamic>?)?.map((e) => e as String).toSet() ??
       const {},
@@ -87,6 +92,7 @@ Map<String, dynamic> _$ProfileToJson(_Profile instance) => <String, dynamic>{
   'providerSubscriptions': instance.providerSubscriptions,
   'autoUpdate': instance.autoUpdate,
   'selectedMap': instance.selectedMap,
+  'proxyDialers': instance.proxyDialers,
   'unfoldSet': instance.unfoldSet.toList(),
   'overrideData': instance.overrideData,
   'scriptId': instance.scriptId,

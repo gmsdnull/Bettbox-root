@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/common/structure"
 	C "github.com/metacubex/mihomo/constant"
+	P "github.com/metacubex/mihomo/constant/provider"
 )
 
 // Check if ProxyGroups form DAG(Directed Acyclic Graph), and sort all ProxyGroups by dependency order.
@@ -144,44 +146,81 @@ func proxyGroupsDagSort(groupsConfig []map[string]any) error {
 	return fmt.Errorf("loop is detected in ProxyGroup, please check following ProxyGroups: %v", loopElements)
 }
 
-// validateDialerProxies checks if all dialer-proxy references are valid
-func validateDialerProxies(proxies map[string]C.Proxy) error {
-	graph := make(map[string]string) // proxy name -> dialer-proxy name
+// ValidateDialerProxies validates a fully loaded candidate without deferring
+// missing provider references. It never publishes the candidate to the tunnel.
+func ValidateDialerProxies(proxies map[string]C.Proxy, providers map[string]P.ProxyProvider) error {
+	return validateDialerProxyGraph(proxies, false, providers)
+}
 
-	// collect all proxies with dialer-proxy configured
-	for name, proxy := range proxies {
-		dialerProxy := proxy.ProxyInfo().DialerProxy
-		if dialerProxy != "" {
-			// validate each dialer-proxy reference
-			_, exist := proxies[dialerProxy]
-			if !exist {
-				return fmt.Errorf("proxy [%s] dialer-proxy [%s] not found", name, dialerProxy)
+func validateDialerProxies(proxies map[string]C.Proxy, providerSets ...map[string]P.ProxyProvider) error {
+	return validateDialerProxyGraph(proxies, true, providerSets...)
+}
+
+func validateDialerProxyGraph(static map[string]C.Proxy, allowDeferred bool, providerSets ...map[string]P.ProxyProvider) error {
+	proxies := maps.Clone(static)
+	ambiguous := map[string]bool{}
+	deferred := false
+	for _, providers := range providerSets {
+		for _, provider := range providers {
+			if allowDeferred && provider.Count() == 0 && provider.VehicleType() != P.Compatible {
+				deferred = true
 			}
-
-			// build dependency graph
-			graph[name] = dialerProxy
+			for _, proxy := range provider.Proxies() {
+				name := proxy.Name()
+				if _, exists := static[name]; exists {
+					continue // Match the dialer's static-first lookup.
+				}
+				if previous, exists := proxies[name]; exists && previous != proxy {
+					ambiguous[name] = true
+				} else {
+					proxies[name] = proxy
+				}
+			}
 		}
 	}
-
-	// every proxy has at most one dialer-proxy, so walk each chain once: reaching a proxy
-	// of the current walk means a cycle, reaching one an earlier walk finished does not
+	graph := make(map[string][]string)
+	dialers := make(map[string]string)
+	for name, proxy := range proxies {
+		if front := proxy.ProxyInfo().DialerProxy; front != "" {
+			if ambiguous[front] {
+				return fmt.Errorf("proxy [%s] dialer-proxy [%s] is ambiguous across providers", name, front)
+			}
+			if _, exists := proxies[front]; !exists && !deferred {
+				return fmt.Errorf("proxy [%s] dialer-proxy [%s] not found", name, front)
+			}
+			dialers[name] = front
+			graph[name] = append(graph[name], front)
+		}
+		if group, ok := proxy.Adapter().(interface{ Proxies() []C.Proxy }); ok {
+			for _, member := range group.Proxies() {
+				graph[name] = append(graph[name], member.Name())
+			}
+		}
+	}
 	const onPath, acyclic = 1, 2
 	state := make(map[string]uint8, len(graph))
-	var path []string
-	for name := range graph {
-		path = path[:0]
-		for current, ok := name, true; ok && state[current] != acyclic; current, ok = graph[current] {
-			if state[current] == onPath {
-				return fmt.Errorf("proxy [%s] has circular dialer-proxy dependency", name)
-			}
-			state[current] = onPath
-			path = append(path, current)
+	var visit func(string) bool
+	visit = func(name string) bool {
+		if state[name] == onPath {
+			return false
 		}
-		for _, p := range path {
-			state[p] = acyclic
+		if state[name] == acyclic {
+			return true
+		}
+		state[name] = onPath
+		for _, next := range graph[name] {
+			if !visit(next) {
+				return false
+			}
+		}
+		state[name] = acyclic
+		return true
+	}
+	for name := range dialers {
+		if !visit(name) {
+			return fmt.Errorf("proxy [%s] has circular dialer-proxy dependency", name)
 		}
 	}
-
 	return nil
 }
 

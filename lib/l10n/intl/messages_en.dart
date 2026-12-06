@@ -919,6 +919,12 @@ class MessageLookup extends MessageLookupByLibrary {
     "fourColumns": MessageLookupByLibrary.simpleMessage("4 Columns"),
     "frontMissing": m20,
     "frontProxy": MessageLookupByLibrary.simpleMessage("Front proxy"),
+    "proxyDialerDescription": MessageLookupByLibrary.simpleMessage("Applies only to this profile. Subscription updates retain this choice while node names stay the same."),
+    "proxyDialerInherit": MessageLookupByLibrary.simpleMessage("Use subscription settings"),
+    "proxyDialerNone": MessageLookupByLibrary.simpleMessage("No front proxy"),
+    "proxyDialerUnavailable": MessageLookupByLibrary.simpleMessage("The front node is missing. Please choose another node."),
+    "proxyDialerCycle": MessageLookupByLibrary.simpleMessage("This choice would create a proxy loop. Please choose another node."),
+    "proxyDialerProfileChanged": MessageLookupByLibrary.simpleMessage("The active profile changed. Reopen the front proxy settings."),
     "frontUdpUnsupported": MessageLookupByLibrary.simpleMessage(
       "The current front node does not support UDP. Please check the configuration.",
     ),

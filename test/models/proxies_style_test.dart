@@ -70,4 +70,17 @@ void main() {
     );
     expect(restored.managedStyleApplied, isTrue);
   });
+  test('前置代理设置随配置保存并可恢复', () {
+    final profile = Profile.fromJson({
+      'id': '1',
+      'autoUpdateDuration': 0,
+      'proxyDialers': {'landing': 'front'},
+    });
+
+    final restored = Profile.fromJson(
+      jsonDecode(jsonEncode(profile.toJson())) as Map<String, dynamic>,
+    );
+
+    expect(restored.proxyDialers, {'landing': 'front'});
+  });
 }

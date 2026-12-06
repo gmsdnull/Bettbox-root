@@ -993,7 +993,7 @@ func parseProxies(cfg *RawConfig) (proxies map[string]C.Proxy, providersMap map[
 	}
 
 	// validate dialer-proxy references
-	if err := validateDialerProxies(proxies); err != nil {
+	if err := validateDialerProxies(proxies, providersMap); err != nil {
 		return nil, nil, err
 	}
 

@@ -13,6 +13,8 @@ import 'package:bett_box/widgets/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'proxy_dialer.dart';
+
 const _uriShareTypes = {
   'shadowsocks',
   'shadowsocksr',
@@ -76,6 +78,12 @@ Future<void> showProxyActions(
       },
     ),
     _buildConfigItem(context, proxy),
+    if (canSetProxyDialer(proxy) && _libraryNodeOf(proxy.name) == null)
+      PopupMenuItemData(
+        icon: Icons.link_rounded,
+        label: appLocalizations.frontProxy,
+        onPressed: () => showProxyDialer(context, proxy),
+      ),
     PopupMenuItemData(
       icon: Icons.travel_explore_rounded,
       label: appLocalizations.mediaUnlock,

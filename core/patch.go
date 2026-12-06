@@ -49,6 +49,8 @@ type PatchParams struct {
 	DisabledGroups     []string          `json:"disabled-groups"`
 	SelectGlobal       bool              `json:"select-global"`
 	Nodes              []PatchNode       `json:"nodes"`
+
+	ProxyDialers       map[string]string `json:"proxy-dialers"`
 }
 
 const defaultHealthCheckTimeout = 5000
@@ -132,6 +134,10 @@ func applyPatch(raw *config.RawConfig, params *PatchParams) (string, error) {
 	}
 	patchProxyGroups(raw, params)
 	patchNodes(raw, params.Nodes)
+
+	if err := patchProxyDialers(raw, params.ProxyDialers); err != nil {
+		return "", err
+	}
 
 	patchProxies(raw)
 

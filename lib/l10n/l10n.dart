@@ -10959,6 +10959,54 @@ class AppLocalizations {
     return Intl.message('Front proxy', name: 'frontProxy', desc: '', args: []);
   }
 
+  /// `Applies only to this profile. Subscription updates retain this choice while node names stay the same.`
+  String get proxyDialerDescription => Intl.message(
+    'Applies only to this profile. Subscription updates retain this choice while node names stay the same.',
+    name: 'proxyDialerDescription',
+    desc: '',
+    args: [],
+  );
+
+  /// `Use subscription settings`
+  String get proxyDialerInherit => Intl.message(
+    'Use subscription settings',
+    name: 'proxyDialerInherit',
+    desc: '',
+    args: [],
+  );
+
+  /// `No front proxy`
+  String get proxyDialerNone => Intl.message(
+    'No front proxy',
+    name: 'proxyDialerNone',
+    desc: '',
+    args: [],
+  );
+
+  /// `The front node is missing. Please choose another node.`
+  String get proxyDialerUnavailable => Intl.message(
+    'The front node is missing. Please choose another node.',
+    name: 'proxyDialerUnavailable',
+    desc: '',
+    args: [],
+  );
+
+  /// `This choice would create a proxy loop. Please choose another node.`
+  String get proxyDialerCycle => Intl.message(
+    'This choice would create a proxy loop. Please choose another node.',
+    name: 'proxyDialerCycle',
+    desc: '',
+    args: [],
+  );
+
+  /// `The active profile changed. Reopen the front proxy settings.`
+  String get proxyDialerProfileChanged => Intl.message(
+    'The active profile changed. Reopen the front proxy settings.',
+    name: 'proxyDialerProfileChanged',
+    desc: '',
+    args: [],
+  );
+
   /// `The current front node does not support UDP. Please check the configuration.`
   String get frontUdpUnsupported {
     return Intl.message(

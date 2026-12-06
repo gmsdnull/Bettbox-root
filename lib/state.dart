@@ -1150,6 +1150,7 @@ class GlobalState {
           : patchConfig.tunnels.map((item) => item.toClashJson()).toList(),
       'providers-path': await appPath.getProvidersDirPath(profile.id),
       'nodes': config.nodes.patchOf(profile.id, managed: profile.isManaged),
+      'proxy-dialers': profile.proxyDialers,
       'node-exclude-filter': config.nodeExcludeFilter,
       'health-check-timeout': config.healthCheckTimeout,
       'override-rules': overrideData.enable

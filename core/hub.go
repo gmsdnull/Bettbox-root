@@ -165,6 +165,14 @@ func handleValidateConfig(params *ValidateConfigParams) string {
 		if err != nil {
 			return err.Error()
 		}
+		if params.Setup.Patch != nil && len(params.Setup.Patch.ProxyDialers) > 0 {
+			if err := validateProxyDialerConfig(prepared.rawCfg, expandOptions{
+				ProvidersPath: params.Setup.Patch.ProvidersPath,
+				AgeSecretKey:  params.Setup.AgeSecretKey,
+			}); err != nil {
+				return err.Error()
+			}
+		}
 		if constant.DefaultTestURL == params.Setup.TestURL {
 			storePreparedSetup(prepared)
 		}

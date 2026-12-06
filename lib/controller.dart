@@ -746,9 +746,6 @@ class AppController {
     bool applyUnchanged = true,
   }) async {
     if (_updatingProfileIds.contains(profile.id)) {
-      _ref
-          .read(profilesProvider.notifier)
-          .setProfile(profile.copyWith(isUpdating: false));
       return;
     }
     _updatingProfileIds.add(profile.id);
@@ -770,7 +767,17 @@ class AppController {
       commonPrint.log('Updated $name', module: 'Profile');
       _ref
           .read(profilesProvider.notifier)
-          .setProfile(newProfile.copyWith(isUpdating: false));
+          .setProfile(
+            newProfile.copyWith(
+              isUpdating: false,
+              proxyDialers:
+                  _ref
+                      .read(profilesProvider)
+                      .getProfile(profile.id)
+                      ?.proxyDialers ??
+                  newProfile.proxyDialers,
+            ),
+          );
       if (profile.id != _ref.read(currentProfileIdProvider)) return;
       // A background update must not replace a different configuration owned
       // by the independent Root daemon merely because the app has it selected.

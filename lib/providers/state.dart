@@ -1143,7 +1143,7 @@ needSetup(Ref ref) {
     c: loopbackPorts,
     d: ipv6,
     e: interfaceName,
-    f: nodes,
+    f: '$nodes:${jsonEncode(ref.watch(currentProfileProvider.select((profile) => profile?.proxyDialers ?? const <String, String>{})))}',
     g: hosts,
   );
 }
