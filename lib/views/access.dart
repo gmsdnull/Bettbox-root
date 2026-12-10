@@ -776,29 +776,31 @@ class PackageListItem extends StatelessWidget {
 
 class PackageIcon extends ConsumerWidget {
   final String packageName;
+  final double size;
 
-  const PackageIcon({super.key, required this.packageName});
+  const PackageIcon({super.key, required this.packageName, this.size = 48});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final forceRefresh = ref.watch(forceRefreshIconProvider);
     return SizedBox(
-      width: 48,
-      height: 48,
+      width: size,
+      height: size,
       child: FutureBuilder<String?>(
         initialData: _packageIconPathCache[packageName],
         future: _getPackageIconPath(packageName, forceRefresh: forceRefresh),
         builder: (context, snapshot) {
           final path = snapshot.data;
           if (path == null || path.isEmpty) return _buildDefaultIcon(context);
+          final cacheSize = (size * MediaQuery.devicePixelRatioOf(context))
+              .ceil();
           return Image.file(
             File(path),
             gaplessPlayback: true,
-            width: 48,
-            height: 48,
-            cacheWidth: 48,
-            cacheHeight: 48,
-            useLogicalCacheSize: true,
+            width: size,
+            height: size,
+            cacheWidth: cacheSize,
+            cacheHeight: cacheSize,
             errorBuilder: (_, _, _) {
               if (_packageIconPathCache[packageName] == path) {
                 _packageIconPathCache.remove(packageName);
@@ -819,7 +821,7 @@ class PackageIcon extends ConsumerWidget {
       ),
       child: Icon(
         context.resolveIcon(Icons.apps),
-        size: 24,
+        size: size / 2,
         color: context.colorScheme.onSurfaceVariant,
       ),
     );
@@ -951,21 +953,26 @@ class _PackagePickerPanelState extends ConsumerState<PackagePickerPanel> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: TextField(
-              controller: _queryController,
-              onChanged: (value) => setState(() => _query = value),
-              decoration: InputDecoration(
-                hintText: appLocalizations.search,
-                prefixIcon: Icon(context.resolveIcon(Icons.search)),
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: Icon(context.resolveIcon(Icons.clear)),
-                        onPressed: () {
-                          _queryController.clear();
-                          setState(() => _query = '');
-                        },
-                      ),
+            child: TvTextField(
+              builder: (tv) => TextField(
+                focusNode: tv.focusNode,
+                readOnly: tv.readOnly,
+                showCursor: tv.showCursor,
+                controller: _queryController,
+                onChanged: (value) => setState(() => _query = value),
+                decoration: InputDecoration(
+                  hintText: appLocalizations.search,
+                  prefixIcon: Icon(context.resolveIcon(Icons.search)),
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: Icon(context.resolveIcon(Icons.clear)),
+                          onPressed: () {
+                            _queryController.clear();
+                            setState(() => _query = '');
+                          },
+                        ),
+                ),
               ),
             ),
           ),

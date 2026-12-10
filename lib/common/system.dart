@@ -533,7 +533,15 @@ class System {
   }
 
   Future<void> exit() async {
-    if (system.isAndroid) await SystemNavigator.pop();
+    if (system.isAndroid) {
+      try {
+        await app.exitApp();
+        return;
+      } catch (_) {
+        await SystemNavigator.pop();
+        return;
+      }
+    }
     await window?.close();
   }
 
@@ -630,7 +638,9 @@ class System {
         >('madvise');
     for (final line in File('/proc/self/maps').readAsLinesSync()) {
       final fields = line.split(' ');
-      if (fields.length < 2 || fields[1] != 'r-xp') continue;
+      if (fields.length < 5 || fields[1] != 'r-xp' || fields[4] == '0') {
+        continue;
+      }
       final pathStart = line.indexOf('/');
       if (pathStart < 0) continue;
       final path = line.substring(pathStart);
@@ -833,6 +843,26 @@ class Windows {
     }
 
     return result > 32;
+  }
+
+  String get _coreFirewallRuleName => '${AppIdentity.displayName} Core';
+
+  Future<bool> hasCoreFirewallRule() async {
+    final result = await Process.run('netsh', [
+      'advfirewall',
+      'firewall',
+      'show',
+      'rule',
+      'name=$_coreFirewallRuleName',
+    ]);
+    return result.exitCode == 0;
+  }
+
+  bool addCoreFirewallRule() {
+    return runas(
+      'netsh',
+      'advfirewall firewall add rule name="$_coreFirewallRuleName" dir=in action=allow program="${appPath.corePath}" enable=yes profile=any remoteip=localsubnet',
+    );
   }
 
   Future<WindowsHelperServiceStatus> checkService() async {

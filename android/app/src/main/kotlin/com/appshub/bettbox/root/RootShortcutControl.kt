@@ -57,8 +57,11 @@ internal object RootShortcutControl {
     private var modeListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     // Accessed on the main looper only: at most one request, without a request queue.
     private var busy = false
+    @Volatile
     private var switchingBackend = false
     private var mutationUnconfirmed = false
+
+    val isBackendSwitching: Boolean get() = switchingBackend
 
     // Called on the platform channel's main looper before the Dart handoff.
     // Reject rather than race a shortcut whose server-side result is unknown.

@@ -42,6 +42,11 @@ object AndroidBackendState {
     fun blocksVpn(context: Context = BettboxApplication.getAppContext()): Boolean =
         read(context) != VPN
 
+    // Background/cold entrypoints must not touch the shared JNI core while
+    // Dart is shutting it down or preparing a replacement backend.
+    fun blocksColdStart(context: Context = BettboxApplication.getAppContext()): Boolean =
+        blocksVpn(context) || RootShortcutControl.isBackendSwitching
+
     fun write(context: Context, mode: String): Boolean = GlobalState.runLock.withLock {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val previous = prefs.getString(KEY, VPN) ?: VPN

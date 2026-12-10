@@ -92,7 +92,7 @@ final class LogsProvider extends $NotifierProvider<Logs, FixedList<Log>> {
   }
 }
 
-String _$logsHash() => r'fbedf36290e515bd258ddf264bb107ecc3241343';
+String _$logsHash() => r'273b9eab227c55c8edfd11cfe38e1adafae32928';
 
 abstract class _$Logs extends $Notifier<FixedList<Log>> {
   FixedList<Log> build();
@@ -1887,6 +1887,58 @@ abstract class _$GeoUpdatingKeys extends $Notifier<Set<String>> {
             as $ClassProviderElement<
               AnyNotifier<Set<String>, Set<String>>,
               Set<String>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
+@ProviderFor(Wallpaper)
+final wallpaperProvider = WallpaperProvider._();
+
+final class WallpaperProvider
+    extends $NotifierProvider<Wallpaper, WallpaperFrame?> {
+  WallpaperProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'wallpaperProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$wallpaperHash();
+
+  @$internal
+  @override
+  Wallpaper create() => Wallpaper();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(WallpaperFrame? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<WallpaperFrame?>(value),
+    );
+  }
+}
+
+String _$wallpaperHash() => r'fb535724d85235dbabe5ddf12a6d16f07209fd6f';
+
+abstract class _$Wallpaper extends $Notifier<WallpaperFrame?> {
+  WallpaperFrame? build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<WallpaperFrame?, WallpaperFrame?>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<WallpaperFrame?, WallpaperFrame?>,
+              WallpaperFrame?,
               Object?,
               Object?
             >;

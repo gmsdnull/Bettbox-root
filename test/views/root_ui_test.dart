@@ -200,7 +200,8 @@ void main() {
       ),
     );
     final switches = tester.widgetList<Switch>(find.byType(Switch)).toList();
-    expect(switches, hasLength(4));
+    // QUIC blocking now has independent all-ports and UDP/443 switches.
+    expect(switches, hasLength(5));
     expect(switches.every((item) => item.onChanged != null), isTrue);
     expect(tester.takeException(), isNull);
   });

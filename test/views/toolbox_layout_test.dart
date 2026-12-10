@@ -145,7 +145,7 @@ void main() {
 
   testWidgets('Root 模式仍可编辑、排序、调整尺寸、保存和重置工具布局', (tester) async {
     await _pump(tester, ['dnsQuery:small', 'ipLookup:small'], root: true);
-    expect(orderedToolboxEntries(const []).length, 11);
+    expect(orderedToolboxEntries(const []).length, 12);
     await tester.tap(find.byIcon(Icons.dashboard_customize_outlined));
     await tester.pump(const Duration(milliseconds: 500));
     tester.takeException();

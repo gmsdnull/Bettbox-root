@@ -6,12 +6,14 @@
 
 > 本仓库是 Bettbox 的个人维护分支，当前开发重点是 Android App Root。仓库保留上游多平台代码，但这里的 Root 使用方式和构建说明仅适用于本分支；本分支构建不代表上游官方发行版，也不继承上游的签名或审核背书。
 
+当前代码已同步上游 **v1.20.4**（`5ddc7f0f`），Root 后台版本为 **1.20.4-root.1**。上游功能说明保留在 [Bettbox 中文说明](readme/README_zh.md)。
+
 ## 主要功能
 
 - **App 自主管理 Root 后台**：APK 内置双架构后台程序、网络脚本和规则数据，可在 App 内部署、更新、修复与卸载，无需刷入 Bettbox 模块，部署后无需重启设备。
 - **VPN / Root 切换**：保留 Android VPN 后端，切换前确认旧后端已停止，避免两种后端同时接管流量。
 - **TPROXY / TUN 接管**：Root 模式支持切换两种接管方式，不占用 Android 的 `VpnService` 通道。
-- **沿用配置管理界面**：导入订阅或 Mihomo YAML，管理节点、策略组、规则与覆写，并向 Root 后台提交配置。
+- **沿用配置管理界面**：导入订阅或 Mihomo YAML，管理节点、策略组、规则与覆写，并向 Root 后台提交配置，保留订阅节点的前置代理设置。
 - **独立网络设置**：Root 模式提供私有网络绕过、TUN MTU、协议栈及应用允许/拒绝名单，不直接套用 VPN 的网络参数。
 - **运行状态与诊断**：在 App 中查看 Root 内核及网络接管状态、连接、流量与日志，并使用节点测速等功能。
 - **独立后台生命周期**：退出 App 界面后，Root 后台可以继续运行；重新打开 App 时连接已有后台，保留其已生效配置。
@@ -40,13 +42,11 @@ Root 管理器仅用于授予 `su` 权限。使用 Magisk、KernelSU 或 APatch�
 
 ### 部署与启动
 
-下载 [App Root root.5 预发布版](https://github.com/gmsdnull/Bettbox-root/releases/tag/app-root-1.19.10-root.5)，包含双 ABI debug APK、内置运行包、脱敏验证证据和 SHA-256 校验清单。
-
-本地 `root.6` 休眠与网络恢复修复包位于 `dist/root-doze-fix/`。覆盖安装后，需在「设置 → 应用程序 → Android 连接方式」更新或修复 App Root 服务，确认已安装后台版本为 `1.19.10-root.6`。
+旧版 [App Root root.5 预发布版](https://github.com/gmsdnull/Bettbox-root/releases/tag/app-root-1.19.10-root.5) 仍可查阅，但不包含本次上游同步。新版需使用当前源码构建；本地默认产物位于 `dist/app-root/`。
 
 1. 安装本分支构建的 `Bettbox-Android-<版本>-app-root-debug.apk`，并导入自己的订阅或配置。
 2. 在 Root 管理器中为 Bettbox 授予 Root 权限。使用 KernelSU 时，请先在其管理器中手动授权。
-3. 打开 Bettbox「设置 → 应用 → Android 连接方式」，点击「部署 App Root 服务」并确认。
+3. 打开 Bettbox「设置 → 应用 → Android 连接方式」，点击「部署 App Root 服务」并确认。覆盖升级旧版时，应执行更新或修复，确认已安装后台版本为 `1.20.4-root.1`。
 4. 部署成功后，打开「启用 Root 模式」，点击「已授权，连接服务」，确认后台已连接。
 5. 返回首页，通过原有启动开关启动 Root 内核，检查配置、内核与网络接管状态。Root 接管方式可在网络设置中选择 TPROXY 或 TUN。
 

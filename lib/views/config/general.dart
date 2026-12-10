@@ -307,11 +307,7 @@ class AllowLanItem extends ConsumerWidget {
       subtitle: Text(appLocalizations.allowLanDesc),
       delegate: SwitchDelegate(
         value: allowLan,
-        onChanged: (bool value) async {
-          ref
-              .read(patchClashConfigProvider.notifier)
-              .updateState((state) => state.copyWith(allowLan: value));
-        },
+        onChanged: globalState.appController.updateAllowLan,
       ),
     );
   }
@@ -422,16 +418,21 @@ class ExternalControllerItem extends ConsumerWidget {
         ? ref.watch(patchClashConfigProvider.select((state) => state.secret)) ??
               ''
         : '';
-    final port = ref.watch(
-      patchClashConfigProvider.select((state) => state.externalControllerPort),
-    );
-
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         ListItem.switchItem(
           leading: const AppIcon(Icons.api_outlined),
-          title: Text(appLocalizations.externalController),
+          title: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: Text(appLocalizations.externalController)),
+              TitleSettingButton(
+                tooltip: appLocalizations.dashboardPanel,
+                onTap: () => _showDashboardPanelSheet(context),
+              ),
+            ],
+          ),
           subtitle: Text(appLocalizations.externalControllerDesc),
           delegate: SwitchDelegate(
             value: hasExternalController,
@@ -485,17 +486,7 @@ class ExternalControllerItem extends ConsumerWidget {
                       IconButton(
                         icon: const AppIcon(Icons.open_in_new),
                         tooltip: appLocalizations.onlinePanel,
-                        onPressed: () async {
-                          final uri = Uri.parse(
-                            'http://127.0.0.1:$port/ui/#/setup?hostname=127.0.0.1&port=$port&secret=$secret',
-                          );
-                          if (await canLaunchUrl(uri)) {
-                            await launchUrl(
-                              uri,
-                              mode: LaunchMode.externalApplication,
-                            );
-                          }
-                        },
+                        onPressed: () => openDashboardPanel(ref),
                       ),
                       IconButton(
                         icon: const AppIcon(Icons.copy),
@@ -517,6 +508,123 @@ class ExternalControllerItem extends ConsumerWidget {
             },
           ),
         ],
+      ],
+    );
+  }
+}
+
+Future<void> openDashboardPanel(WidgetRef ref) async {
+  final (port, secret) = ref.read(
+    patchClashConfigProvider.select(
+      (state) => (state.externalControllerPort, state.secret ?? ''),
+    ),
+  );
+  final (panel, https) = ref.read(
+    appSettingProvider.select(
+      (state) => (state.dashboardPanel, state.dashboardPanelHttps),
+    ),
+  );
+  final query = <String, String>{
+    'hostname': '127.0.0.1',
+    'port': '$port',
+    if (secret.isNotEmpty) 'secret': secret,
+  };
+  final scheme = https ? 'https' : 'http';
+  final uri = switch (panel) {
+    DashboardPanel.zashboard =>
+      secret.isEmpty
+          ? Uri.parse('http://127.0.0.1:$port/ui/')
+          : Uri.parse(
+              'http://127.0.0.1:$port/ui/#/setup?${Uri(queryParameters: query).query}',
+            ),
+    DashboardPanel.metacubexd => Uri.parse(
+      '$scheme://d.metacubex.one/#/setup?${Uri(queryParameters: {...query, 'http': '1'}).query}',
+    ),
+    DashboardPanel.yacd => Uri(
+      scheme: scheme,
+      host: 'yacd.metacubex.one',
+      path: '/',
+      queryParameters: {...query, 'hostname': 'http://127.0.0.1'},
+    ),
+  };
+  if (await canLaunchUrl(uri)) {
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+}
+
+String _dashboardPanelName(DashboardPanel panel) =>
+    panel == DashboardPanel.zashboard
+    ? '${panel.label} (${appLocalizations.builtIn})'
+    : panel.label;
+
+void _showDashboardPanelSheet(BuildContext context) {
+  showSheet(
+    context: context,
+    props: const SheetProps(expandable: false),
+    builder: (_, type) => AdaptiveSheetScaffold(
+      type: type,
+      title: appLocalizations.dashboardPanel,
+      body: const _DashboardPanelSheet(),
+    ),
+  );
+}
+
+class _DashboardPanelSheet extends ConsumerWidget {
+  const _DashboardPanelSheet();
+
+  @override
+  Widget build(BuildContext context, ref) {
+    final (panel, https) = ref.watch(
+      appSettingProvider.select(
+        (state) => (state.dashboardPanel, state.dashboardPanelHttps),
+      ),
+    );
+
+    return generateListView(
+      shrinkWrap: true,
+      [
+        ...generateSection(
+          items: [
+            for (final item in DashboardPanel.values)
+              ListItem.radio(
+                title: Text(_dashboardPanelName(item)),
+                delegate: RadioDelegate<DashboardPanel>(
+                  value: item,
+                  groupValue: panel,
+                  onChanged: (value) {
+                    if (value == null) {
+                      return;
+                    }
+                    ref
+                        .read(appSettingProvider.notifier)
+                        .updateState(
+                          (state) => state.copyWith(dashboardPanel: value),
+                        );
+                  },
+                ),
+              ),
+          ],
+        ),
+        if (panel != DashboardPanel.zashboard)
+          ...generateSection(
+            items: [
+              ListItem.switchItem(
+                leading: const AppIcon(Icons.lock_outline),
+                title: Text(appLocalizations.dashboardPanelHttps),
+                subtitle: Text(appLocalizations.dashboardPanelHttpsDesc),
+                delegate: SwitchDelegate(
+                  value: https,
+                  onChanged: (value) {
+                    ref
+                        .read(appSettingProvider.notifier)
+                        .updateState(
+                          (state) => state.copyWith(dashboardPanelHttps: value),
+                        );
+                  },
+                ),
+              ),
+            ],
+          ),
       ],
     );
   }
@@ -568,12 +676,17 @@ class _SecretDialogState extends ConsumerState<_SecretDialog> {
         key: _formKey,
         child: Padding(
           padding: const EdgeInsets.only(top: 8),
-          child: TextFormField(
-            controller: _controller,
-            decoration: InputDecoration(
-              border: const OutlineInputBorder(),
-              labelText: appLocalizations.controlSecret,
-              hintText: appLocalizations.controlSecretDesc,
+          child: TvTextField(
+            builder: (tv) => TextFormField(
+              focusNode: tv.focusNode,
+              readOnly: tv.readOnly,
+              showCursor: tv.showCursor,
+              controller: _controller,
+              decoration: InputDecoration(
+                border: const OutlineInputBorder(),
+                labelText: appLocalizations.controlSecret,
+                hintText: appLocalizations.controlSecretDesc,
+              ),
             ),
           ),
         ),
@@ -750,270 +863,304 @@ class _PortDialogState extends ConsumerState<_PortDialog> {
             child: Column(
               spacing: 24,
               children: [
-                TextFormField(
-                  keyboardType: TextInputType.url,
-                  maxLines: 1,
-                  minLines: 1,
-                  controller: _mixedPortController,
-                  onFieldSubmitted: (_) {
-                    _handleUpdate();
-                  },
-                  decoration: InputDecoration(
-                    border: const OutlineInputBorder(),
-                    labelText: appLocalizations.mixedPort,
-                  ),
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return appLocalizations.emptyTip(
-                        appLocalizations.mixedPort,
-                      );
-                    }
-                    final port = int.tryParse(value);
-                    if (port == null) {
-                      return appLocalizations.numberTip(
-                        appLocalizations.mixedPort,
-                      );
-                    }
-                    if (port == 0) {
+                TvTextField(
+                  builder: (tv) => TextFormField(
+                    focusNode: tv.focusNode,
+                    readOnly: tv.readOnly,
+                    showCursor: tv.showCursor,
+                    keyboardType: TextInputType.url,
+                    maxLines: 1,
+                    minLines: 1,
+                    controller: _mixedPortController,
+                    onFieldSubmitted: (_) {
+                      _handleUpdate();
+                    },
+                    decoration: InputDecoration(
+                      border: const OutlineInputBorder(),
+                      labelText: appLocalizations.mixedPort,
+                    ),
+                    validator: (value) {
+                      if (value == null || value.isEmpty) {
+                        return appLocalizations.emptyTip(
+                          appLocalizations.mixedPort,
+                        );
+                      }
+                      final port = int.tryParse(value);
+                      if (port == null) {
+                        return appLocalizations.numberTip(
+                          appLocalizations.mixedPort,
+                        );
+                      }
+                      if (port == 0) {
+                        return null;
+                      }
+                      if (port < 1024 || port > 49151) {
+                        return appLocalizations.portTip(
+                          appLocalizations.mixedPort,
+                        );
+                      }
+                      final ports = [
+                        _portController.text,
+                        _socksPortController.text,
+                        _tProxyPortController.text,
+                        _redirPortController.text,
+                        _externalControllerPortController.text,
+                      ].map((item) => item.trim());
+                      if (ports.contains(value.trim())) {
+                        return appLocalizations.portConflictTip;
+                      }
                       return null;
-                    }
-                    if (port < 1024 || port > 49151) {
-                      return appLocalizations.portTip(
-                        appLocalizations.mixedPort,
-                      );
-                    }
-                    final ports = [
-                      _portController.text,
-                      _socksPortController.text,
-                      _tProxyPortController.text,
-                      _redirPortController.text,
-                      _externalControllerPortController.text,
-                    ].map((item) => item.trim());
-                    if (ports.contains(value.trim())) {
-                      return appLocalizations.portConflictTip;
-                    }
-                    return null;
-                  },
-                ),
-                TextFormField(
-                  keyboardType: TextInputType.url,
-                  maxLines: 1,
-                  minLines: 1,
-                  controller: _externalControllerPortController,
-                  onFieldSubmitted: (_) {
-                    _handleUpdate();
-                  },
-                  decoration: InputDecoration(
-                    border: const OutlineInputBorder(),
-                    labelText: appLocalizations.externalControllerPort,
+                    },
                   ),
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return appLocalizations.emptyTip(
-                        appLocalizations.externalControllerPort,
-                      );
-                    }
-                    final port = int.tryParse(value);
-                    if (port == null) {
-                      return appLocalizations.numberTip(
-                        appLocalizations.externalControllerPort,
-                      );
-                    }
-                    if (port < 1024 || port > 49151) {
-                      return appLocalizations.portTip(
-                        appLocalizations.externalControllerPort,
-                      );
-                    }
-                    final ports = [
-                      _mixedPortController.text,
-                      _portController.text,
-                      _socksPortController.text,
-                      _tProxyPortController.text,
-                      _redirPortController.text,
-                    ].map((item) => item.trim());
-                    if (ports.contains(value.trim())) {
-                      return appLocalizations.portConflictTip;
-                    }
-                    return null;
-                  },
+                ),
+                TvTextField(
+                  builder: (tv) => TextFormField(
+                    focusNode: tv.focusNode,
+                    readOnly: tv.readOnly,
+                    showCursor: tv.showCursor,
+                    keyboardType: TextInputType.url,
+                    maxLines: 1,
+                    minLines: 1,
+                    controller: _externalControllerPortController,
+                    onFieldSubmitted: (_) {
+                      _handleUpdate();
+                    },
+                    decoration: InputDecoration(
+                      border: const OutlineInputBorder(),
+                      labelText: appLocalizations.externalControllerPort,
+                    ),
+                    validator: (value) {
+                      if (value == null || value.isEmpty) {
+                        return appLocalizations.emptyTip(
+                          appLocalizations.externalControllerPort,
+                        );
+                      }
+                      final port = int.tryParse(value);
+                      if (port == null) {
+                        return appLocalizations.numberTip(
+                          appLocalizations.externalControllerPort,
+                        );
+                      }
+                      if (port < 1024 || port > 49151) {
+                        return appLocalizations.portTip(
+                          appLocalizations.externalControllerPort,
+                        );
+                      }
+                      final ports = [
+                        _mixedPortController.text,
+                        _portController.text,
+                        _socksPortController.text,
+                        _tProxyPortController.text,
+                        _redirPortController.text,
+                      ].map((item) => item.trim());
+                      if (ports.contains(value.trim())) {
+                        return appLocalizations.portConflictTip;
+                      }
+                      return null;
+                    },
+                  ),
                 ),
                 if (_isMore) ...[
-                  TextFormField(
-                    keyboardType: TextInputType.url,
-                    maxLines: 1,
-                    minLines: 1,
-                    controller: _portController,
-                    onFieldSubmitted: (_) {
-                      _handleUpdate();
-                    },
-                    decoration: InputDecoration(
-                      border: const OutlineInputBorder(),
-                      labelText: appLocalizations.port,
-                    ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return appLocalizations.emptyTip(appLocalizations.port);
-                      }
-                      final port = int.tryParse(value);
-                      if (port == null) {
-                        return appLocalizations.numberTip(
-                          appLocalizations.port,
-                        );
-                      }
-                      if (port == 0) {
+                  TvTextField(
+                    builder: (tv) => TextFormField(
+                      focusNode: tv.focusNode,
+                      readOnly: tv.readOnly,
+                      showCursor: tv.showCursor,
+                      keyboardType: TextInputType.url,
+                      maxLines: 1,
+                      minLines: 1,
+                      controller: _portController,
+                      onFieldSubmitted: (_) {
+                        _handleUpdate();
+                      },
+                      decoration: InputDecoration(
+                        border: const OutlineInputBorder(),
+                        labelText: appLocalizations.port,
+                      ),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return appLocalizations.emptyTip(
+                            appLocalizations.port,
+                          );
+                        }
+                        final port = int.tryParse(value);
+                        if (port == null) {
+                          return appLocalizations.numberTip(
+                            appLocalizations.port,
+                          );
+                        }
+                        if (port == 0) {
+                          return null;
+                        }
+                        if (port < 1024 || port > 49151) {
+                          return appLocalizations.portTip(
+                            appLocalizations.port,
+                          );
+                        }
+                        final ports = [
+                          _mixedPortController.text,
+                          _socksPortController.text,
+                          _tProxyPortController.text,
+                          _redirPortController.text,
+                          _externalControllerPortController.text,
+                        ].map((item) => item.trim());
+                        if (ports.contains(value.trim())) {
+                          return appLocalizations.portConflictTip;
+                        }
                         return null;
-                      }
-                      if (port < 1024 || port > 49151) {
-                        return appLocalizations.portTip(appLocalizations.port);
-                      }
-                      final ports = [
-                        _mixedPortController.text,
-                        _socksPortController.text,
-                        _tProxyPortController.text,
-                        _redirPortController.text,
-                        _externalControllerPortController.text,
-                      ].map((item) => item.trim());
-                      if (ports.contains(value.trim())) {
-                        return appLocalizations.portConflictTip;
-                      }
-                      return null;
-                    },
+                      },
+                    ),
                   ),
-                  TextFormField(
-                    keyboardType: TextInputType.url,
-                    maxLines: 1,
-                    minLines: 1,
-                    controller: _socksPortController,
-                    onFieldSubmitted: (_) {
-                      _handleUpdate();
-                    },
-                    decoration: InputDecoration(
-                      border: const OutlineInputBorder(),
-                      labelText: appLocalizations.socksPort,
-                    ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return appLocalizations.emptyTip(
-                          appLocalizations.socksPort,
-                        );
-                      }
-                      final port = int.tryParse(value);
-                      if (port == null) {
-                        return appLocalizations.numberTip(
-                          appLocalizations.socksPort,
-                        );
-                      }
-                      if (port == 0) {
+                  TvTextField(
+                    builder: (tv) => TextFormField(
+                      focusNode: tv.focusNode,
+                      readOnly: tv.readOnly,
+                      showCursor: tv.showCursor,
+                      keyboardType: TextInputType.url,
+                      maxLines: 1,
+                      minLines: 1,
+                      controller: _socksPortController,
+                      onFieldSubmitted: (_) {
+                        _handleUpdate();
+                      },
+                      decoration: InputDecoration(
+                        border: const OutlineInputBorder(),
+                        labelText: appLocalizations.socksPort,
+                      ),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return appLocalizations.emptyTip(
+                            appLocalizations.socksPort,
+                          );
+                        }
+                        final port = int.tryParse(value);
+                        if (port == null) {
+                          return appLocalizations.numberTip(
+                            appLocalizations.socksPort,
+                          );
+                        }
+                        if (port == 0) {
+                          return null;
+                        }
+                        if (port < 1024 || port > 49151) {
+                          return appLocalizations.portTip(
+                            appLocalizations.socksPort,
+                          );
+                        }
+                        final ports = [
+                          _portController.text,
+                          _mixedPortController.text,
+                          _tProxyPortController.text,
+                          _redirPortController.text,
+                          _externalControllerPortController.text,
+                        ].map((item) => item.trim());
+                        if (ports.contains(value.trim())) {
+                          return appLocalizations.portConflictTip;
+                        }
                         return null;
-                      }
-                      if (port < 1024 || port > 49151) {
-                        return appLocalizations.portTip(
-                          appLocalizations.socksPort,
-                        );
-                      }
-                      final ports = [
-                        _portController.text,
-                        _mixedPortController.text,
-                        _tProxyPortController.text,
-                        _redirPortController.text,
-                        _externalControllerPortController.text,
-                      ].map((item) => item.trim());
-                      if (ports.contains(value.trim())) {
-                        return appLocalizations.portConflictTip;
-                      }
-                      return null;
-                    },
+                      },
+                    ),
                   ),
-                  TextFormField(
-                    keyboardType: TextInputType.url,
-                    maxLines: 1,
-                    minLines: 1,
-                    controller: _redirPortController,
-                    onFieldSubmitted: (_) {
-                      _handleUpdate();
-                    },
-                    decoration: InputDecoration(
-                      border: const OutlineInputBorder(),
-                      labelText: appLocalizations.redirPort,
-                    ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return appLocalizations.emptyTip(
-                          appLocalizations.redirPort,
-                        );
-                      }
-                      final port = int.tryParse(value);
-                      if (port == null) {
-                        return appLocalizations.numberTip(
-                          appLocalizations.redirPort,
-                        );
-                      }
-                      if (port == 0) {
+                  TvTextField(
+                    builder: (tv) => TextFormField(
+                      focusNode: tv.focusNode,
+                      readOnly: tv.readOnly,
+                      showCursor: tv.showCursor,
+                      keyboardType: TextInputType.url,
+                      maxLines: 1,
+                      minLines: 1,
+                      controller: _redirPortController,
+                      onFieldSubmitted: (_) {
+                        _handleUpdate();
+                      },
+                      decoration: InputDecoration(
+                        border: const OutlineInputBorder(),
+                        labelText: appLocalizations.redirPort,
+                      ),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return appLocalizations.emptyTip(
+                            appLocalizations.redirPort,
+                          );
+                        }
+                        final port = int.tryParse(value);
+                        if (port == null) {
+                          return appLocalizations.numberTip(
+                            appLocalizations.redirPort,
+                          );
+                        }
+                        if (port == 0) {
+                          return null;
+                        }
+                        if (port < 1024 || port > 49151) {
+                          return appLocalizations.portTip(
+                            appLocalizations.redirPort,
+                          );
+                        }
+                        final ports = [
+                          _portController.text,
+                          _socksPortController.text,
+                          _tProxyPortController.text,
+                          _mixedPortController.text,
+                          _externalControllerPortController.text,
+                        ].map((item) => item.trim());
+                        if (ports.contains(value.trim())) {
+                          return appLocalizations.portConflictTip;
+                        }
                         return null;
-                      }
-                      if (port < 1024 || port > 49151) {
-                        return appLocalizations.portTip(
-                          appLocalizations.redirPort,
-                        );
-                      }
-                      final ports = [
-                        _portController.text,
-                        _socksPortController.text,
-                        _tProxyPortController.text,
-                        _mixedPortController.text,
-                        _externalControllerPortController.text,
-                      ].map((item) => item.trim());
-                      if (ports.contains(value.trim())) {
-                        return appLocalizations.portConflictTip;
-                      }
-                      return null;
-                    },
+                      },
+                    ),
                   ),
-                  TextFormField(
-                    keyboardType: TextInputType.url,
-                    maxLines: 1,
-                    minLines: 1,
-                    controller: _tProxyPortController,
-                    onFieldSubmitted: (_) {
-                      _handleUpdate();
-                    },
-                    decoration: InputDecoration(
-                      border: const OutlineInputBorder(),
-                      labelText: appLocalizations.tproxyPort,
-                    ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return appLocalizations.emptyTip(
-                          appLocalizations.tproxyPort,
-                        );
-                      }
-                      final port = int.tryParse(value);
-                      if (port == null) {
-                        return appLocalizations.numberTip(
-                          appLocalizations.tproxyPort,
-                        );
-                      }
-                      if (port == 0) {
-                        return null;
-                      }
-                      if (port < 1024 || port > 49151) {
-                        return appLocalizations.portTip(
-                          appLocalizations.tproxyPort,
-                        );
-                      }
-                      final ports = [
-                        _portController.text,
-                        _socksPortController.text,
-                        _mixedPortController.text,
-                        _redirPortController.text,
-                        _externalControllerPortController.text,
-                      ].map((item) => item.trim());
-                      if (ports.contains(value.trim())) {
-                        return appLocalizations.portConflictTip;
-                      }
+                  TvTextField(
+                    builder: (tv) => TextFormField(
+                      focusNode: tv.focusNode,
+                      readOnly: tv.readOnly,
+                      showCursor: tv.showCursor,
+                      keyboardType: TextInputType.url,
+                      maxLines: 1,
+                      minLines: 1,
+                      controller: _tProxyPortController,
+                      onFieldSubmitted: (_) {
+                        _handleUpdate();
+                      },
+                      decoration: InputDecoration(
+                        border: const OutlineInputBorder(),
+                        labelText: appLocalizations.tproxyPort,
+                      ),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return appLocalizations.emptyTip(
+                            appLocalizations.tproxyPort,
+                          );
+                        }
+                        final port = int.tryParse(value);
+                        if (port == null) {
+                          return appLocalizations.numberTip(
+                            appLocalizations.tproxyPort,
+                          );
+                        }
+                        if (port == 0) {
+                          return null;
+                        }
+                        if (port < 1024 || port > 49151) {
+                          return appLocalizations.portTip(
+                            appLocalizations.tproxyPort,
+                          );
+                        }
+                        final ports = [
+                          _portController.text,
+                          _socksPortController.text,
+                          _mixedPortController.text,
+                          _redirPortController.text,
+                          _externalControllerPortController.text,
+                        ].map((item) => item.trim());
+                        if (ports.contains(value.trim())) {
+                          return appLocalizations.portConflictTip;
+                        }
 
-                      return null;
-                    },
+                        return null;
+                      },
+                    ),
                   ),
                 ],
               ],

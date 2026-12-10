@@ -166,11 +166,13 @@ class KeepDockIconItem extends ConsumerWidget {
 
 class _StartSwitchDialog extends StatefulWidget {
   final StartSwitchStyle style;
+  final bool styleEnabled;
   final String? onLabel;
   final String? offLabel;
 
   const _StartSwitchDialog({
     required this.style,
+    required this.styleEnabled,
     required this.onLabel,
     required this.offLabel,
   });
@@ -252,6 +254,7 @@ class _StartSwitchDialogState extends State<_StartSwitchDialog> {
               ),
             ],
             selected: _style,
+            enabled: widget.styleEnabled,
             onSelected: (style) => setState(() => _style = style),
           ),
           const SizedBox(height: 20),
@@ -260,28 +263,38 @@ class _StartSwitchDialogState extends State<_StartSwitchDialog> {
             style: context.textTheme.titleSmall,
           ),
           const SizedBox(height: 14),
-          TextField(
-            controller: _onController,
-            decoration: InputDecoration(
-              labelText: appLocalizations.startSwitchOnLabel,
-              hintText: appLocalizations.enabled,
-              hintStyle: hintStyle,
-              errorText: onErrorText,
-              floatingLabelBehavior: FloatingLabelBehavior.always,
+          TvTextField(
+            builder: (tv) => TextField(
+              focusNode: tv.focusNode,
+              readOnly: tv.readOnly,
+              showCursor: tv.showCursor,
+              controller: _onController,
+              decoration: InputDecoration(
+                labelText: appLocalizations.startSwitchOnLabel,
+                hintText: appLocalizations.enabled,
+                hintStyle: hintStyle,
+                errorText: onErrorText,
+                floatingLabelBehavior: FloatingLabelBehavior.always,
+              ),
+              onChanged: (_) => setState(() {}),
             ),
-            onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 16),
-          TextField(
-            controller: _offController,
-            decoration: InputDecoration(
-              labelText: appLocalizations.startSwitchOffLabel,
-              hintText: appLocalizations.disabled,
-              hintStyle: hintStyle,
-              errorText: offErrorText,
-              floatingLabelBehavior: FloatingLabelBehavior.always,
+          TvTextField(
+            builder: (tv) => TextField(
+              focusNode: tv.focusNode,
+              readOnly: tv.readOnly,
+              showCursor: tv.showCursor,
+              controller: _offController,
+              decoration: InputDecoration(
+                labelText: appLocalizations.startSwitchOffLabel,
+                hintText: appLocalizations.disabled,
+                hintStyle: hintStyle,
+                errorText: offErrorText,
+                floatingLabelBehavior: FloatingLabelBehavior.always,
+              ),
+              onChanged: (_) => setState(() {}),
             ),
-            onChanged: (_) => setState(() {}),
           ),
         ],
       ),
@@ -294,12 +307,14 @@ class ShowStartSwitchItem extends ConsumerWidget {
 
   Future<void> _showSettingDialog(WidgetRef ref) async {
     final appSetting = ref.read(appSettingProvider);
+    final actionStyle = ref.read(themeSettingProvider).actionStyle;
     final result = await globalState
         .showCommonDialog<
           ({StartSwitchStyle style, String? onLabel, String? offLabel})
         >(
           child: _StartSwitchDialog(
             style: appSetting.startSwitchStyle,
+            styleEnabled: actionStyle == ActionStyle.plain,
             onLabel: appSetting.startSwitchOnLabel,
             offLabel: appSetting.startSwitchOffLabel,
           ),

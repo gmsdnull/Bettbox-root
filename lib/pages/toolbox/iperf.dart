@@ -167,7 +167,7 @@ String iperfReport(IperfState state) {
 
 enum _IperfMode { server, client }
 
-class IperfPage extends ConsumerStatefulWidget {
+class IperfPage extends ConsumerStatefulWidget with WallpaperToolsTarget {
   const IperfPage({super.key});
 
   @override
@@ -179,7 +179,7 @@ class _IperfPageState extends ConsumerState<IperfPage>
   static _IperfMode? _lastMode;
 
   @override
-  String get historyKey => 'iperf';
+  ToolHistoryKey get historyKey => ToolHistoryKey.iperf;
 
   late _IperfMode _mode =
       _lastMode ??
@@ -677,13 +677,14 @@ class _AddressField extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: ToolTvField(
-              controller: controller,
-              child: TextField(
+            child: TvTextField(
+              builder: (tv) => TextField(
+                focusNode: tv.focusNode,
+                readOnly: tv.readOnly,
+                showCursor: tv.showCursor,
                 controller: controller,
                 enabled: enabled,
                 autocorrect: false,
-                enableSuggestions: false,
                 keyboardType: TextInputType.url,
                 textInputAction: TextInputAction.go,
                 onSubmitted: (_) => onSubmitted(),
@@ -1269,24 +1270,16 @@ class _LiveCard extends StatelessWidget {
             ],
             if (showChart) ...[
               const SizedBox(height: 14),
-              ThroughputChart(download: download, upload: upload, height: 120),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (state.hasDownload)
-                    ChartLegend(
-                      color: colorScheme.primary,
-                      label: iperfFlowLabel(state.role, upload: false),
-                    ),
-                  if (state.hasDownload && state.hasUpload)
-                    const SizedBox(width: 12),
-                  if (state.hasUpload)
-                    ChartLegend(
-                      color: colorScheme.tertiary,
-                      label: iperfFlowLabel(state.role, upload: true),
-                    ),
-                ],
+              ThroughputChart(
+                download: download,
+                upload: upload,
+                downloadLabel: iperfFlowLabel(state.role, upload: false),
+                uploadLabel: iperfFlowLabel(state.role, upload: true),
+                showDownload: state.hasDownload,
+                showUpload: state.hasUpload,
+                downloadActive: active && state.hasDownload,
+                uploadActive: active && state.hasUpload,
+                laneHeight: state.hasDownload && state.hasUpload ? 62 : 96,
               ),
             ],
           ],

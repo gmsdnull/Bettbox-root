@@ -14,7 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'common.dart';
 
-class MrsLookupPage extends ConsumerStatefulWidget {
+class MrsLookupPage extends ConsumerStatefulWidget with WallpaperToolsTarget {
   final String? initialQuery;
 
   const MrsLookupPage({super.key, this.initialQuery});
@@ -26,7 +26,7 @@ class MrsLookupPage extends ConsumerStatefulWidget {
 class _MrsLookupPageState extends ConsumerState<MrsLookupPage>
     with ToolHistoryMixin<MrsLookupPage> {
   @override
-  String get historyKey => 'mrs';
+  ToolHistoryKey get historyKey => ToolHistoryKey.mrs;
 
   final _controller = TextEditingController();
   MrsPrepareResult? _prepare;

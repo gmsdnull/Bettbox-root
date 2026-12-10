@@ -114,7 +114,7 @@ void main() {
       file.writeAsStringSync(grammar);
     }
     expect(
-      file.readAsStringSync(),
+      file.readAsStringSync().replaceAll('\r\n', '\n'),
       grammar,
       reason: 'run this test with UPDATE_GRAMMAR=1 and rebuild the library',
     );

@@ -142,13 +142,14 @@ enum AppMessageType {
   stunTest,
   iperf,
   localPing,
+  traceroute,
 }
 
 enum InvokeMessageType { protect, process }
 
 enum FindProcessMode { always, strict, off }
 
-enum RecoveryOption { all, onlyProfiles }
+enum BackupScope { all, onlyProfiles }
 
 enum ChipType { action, delete }
 
@@ -172,6 +173,10 @@ enum DnsMode {
   redirHost,
   hosts,
 }
+
+enum CacheAlgorithm { arc, lru }
+
+enum FilterMode { blacklist, whitelist, rule }
 
 enum ExternalControllerStatus {
   @JsonValue('')
@@ -234,7 +239,6 @@ enum ActionMethod {
   shutdown,
   validateConfig,
   importProfile,
-  downloadProfile,
   updateConfig,
   getConfig,
   getRuntimeConfig,
@@ -256,7 +260,6 @@ enum ActionMethod {
   resetConnections,
   closeConnection,
   closeGroupConnections,
-  getDialerDependents,
   checkDialerUdp,
   getExternalProviders,
   getExternalProvider,
@@ -294,6 +297,7 @@ enum ActionMethod {
   cancelStunTest,
   routeTrace,
   dnsQuery,
+  dnsTrace,
   mrsPrepare,
   mrsLookup,
   mrsDump,
@@ -313,9 +317,13 @@ enum ActionMethod {
   cancelIperfClient,
   startLocalPing,
   cancelLocalPing,
+  startTraceroute,
+  cancelTraceroute,
   parseNodes,
   registerWarp,
   testNode,
+  getOverlayStatus,
+  pruneOverlay,
 
   ///Android,
   setState,
@@ -696,6 +704,16 @@ enum AppUpdateStatus { available, downloading, ready }
 
 enum StartSwitchStyle { tonal, outlined }
 
+enum DashboardPanel {
+  zashboard('Zashboard'),
+  metacubexd('MetaCubeXD'),
+  yacd('Yacd');
+
+  const DashboardPanel(this.label);
+
+  final String label;
+}
+
 enum ProfileUsageStyle { bar, ring, concentric }
 
 extension ProfileUsageStyleExt on ProfileUsageStyle {
@@ -753,6 +771,18 @@ enum Language { yaml, javaScript }
 
 enum NodeRole { landing, regular }
 
+enum OverlayPhase {
+  unloaded,
+  idle,
+  starting,
+  connected,
+  @JsonValue('needs-login')
+  needsLogin,
+  @JsonValue('needs-approval')
+  needsApproval,
+  error,
+}
+
 enum ImportOption { code, url, file }
 
 enum ScrollPositionCacheKeys { tools, profiles, proxiesList, proxiesTabList }
@@ -799,6 +829,8 @@ enum IpRiskLevel { low, medium, high, veryHigh }
 
 enum IpRiskGroup { datacenter, blacklist, proxy }
 
+enum ToolHistoryKey { route, dns, traceroute, iperf, mrs, localPing, ip }
+
 enum IpRiskAmount { low, medium, high }
 
 enum IpRiskShare { little, some, almostAll }
@@ -815,3 +847,26 @@ enum RouteCategory {
   tech,
   other,
 }
+
+enum WallpaperEffect { top, clear, muted, blur, fade, original }
+
+enum WallpaperPage {
+  dashboard,
+  proxyTab,
+  profileTab,
+  toolTab,
+  connections,
+  logs,
+  toolbox,
+  tools,
+  proxies,
+  profiles,
+  settings,
+  editor;
+
+  static const tabs = {dashboard, proxyTab, profileTab, toolTab};
+}
+
+enum WallpaperSidebar { card, fade, none }
+
+enum ActionStyle { plain, circle, group, capsule }

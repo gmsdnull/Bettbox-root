@@ -70,11 +70,13 @@ void main() {
     );
     expect(restored.managedStyleApplied, isTrue);
   });
-  test('前置代理设置随配置保存并可恢复', () {
+  test('升级 v1.20.4 后前置代理与上游分组选项可同时恢复', () {
     final profile = Profile.fromJson({
       'id': '1',
       'autoUpdateDuration': 0,
       'proxyDialers': {'landing': 'front'},
+      'sendDeviceHeaders': true,
+      'group-switches': {'AI': false, 'Streaming': true},
     });
 
     final restored = Profile.fromJson(
@@ -82,5 +84,7 @@ void main() {
     );
 
     expect(restored.proxyDialers, {'landing': 'front'});
+    expect(restored.sendDeviceHeaders, isTrue);
+    expect(restored.groupSwitches, {'AI': false, 'Streaming': true});
   });
 }

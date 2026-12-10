@@ -167,8 +167,14 @@ class HomeWidgetRenderer(
         if (rootState != null) {
             views.setOnClickPendingIntent(R.id.hw_toggle, HomeWidgets.rootToggleIntent(context, style))
         } else {
-            activity(12, tempActivity("CHANGE"))?.let {
-                views.setOnClickPendingIntent(R.id.hw_toggle, it)
+            HomeWidgets.toggleIntent(context, style)?.let {
+                val pending = PendingIntent.getBroadcast(
+                    context,
+                    12,
+                    it,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                views.setOnClickPendingIntent(R.id.hw_toggle, pending)
             }
         }
     }

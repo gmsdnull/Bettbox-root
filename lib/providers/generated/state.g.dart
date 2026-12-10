@@ -48,7 +48,7 @@ final class ConfigStateProvider
   }
 }
 
-String _$configStateHash() => r'51588e13e097449bf0b71481e42ce5f0aaf286b9';
+String _$configStateHash() => r'8e35641ccc0affc46210f2c07c9849ee19233217';
 
 @ProviderFor(currentGroupsState)
 final currentGroupsStateProvider = CurrentGroupsStateProvider._();
@@ -90,7 +90,7 @@ final class CurrentGroupsStateProvider
 }
 
 String _$currentGroupsStateHash() =>
-    r'f97e7d4a45fdbc18c23d2837224369193c6ad2e3';
+    r'46656182aa9400be67b7f4824c490772266a3744';
 
 @ProviderFor(navigationItemsState)
 final navigationItemsStateProvider = NavigationItemsStateProvider._();
@@ -269,7 +269,7 @@ final class UpdateParamsProvider
   }
 }
 
-String _$updateParamsHash() => r'd7c86cdf9a5f98d0ea7f6621f88a91ad57f8cdb8';
+String _$updateParamsHash() => r'28c0db11d69d449036d6779da1f69e64f6715bb5';
 
 @ProviderFor(proxyState)
 final proxyStateProvider = ProxyStateProvider._();
@@ -1695,7 +1695,7 @@ final class SelectedMapProvider
   }
 }
 
-String _$selectedMapHash() => r'0d7a3610d9005e74e1a88595d7e22897dc8240a5';
+String _$selectedMapHash() => r'd04bf9d973b36ffd899035f2688fa2f27c95ef39';
 
 @ProviderFor(unfoldSet)
 final unfoldSetProvider = UnfoldSetProvider._();
@@ -2672,6 +2672,7 @@ final class NeedSetupProvider
             String e,
             String f,
             String g,
+            String h,
           }),
           ({
             String? a,
@@ -2681,6 +2682,7 @@ final class NeedSetupProvider
             String e,
             String f,
             String g,
+            String h,
           }),
           ({
             String? a,
@@ -2690,6 +2692,7 @@ final class NeedSetupProvider
             String e,
             String f,
             String g,
+            String h,
           })
         >
     with
@@ -2702,6 +2705,7 @@ final class NeedSetupProvider
             String e,
             String f,
             String g,
+            String h,
           })
         > {
   NeedSetupProvider._()
@@ -2721,19 +2725,46 @@ final class NeedSetupProvider
   @$internal
   @override
   $ProviderElement<
-    ({String? a, String? b, String? c, bool d, String e, String f, String g})
+    ({
+      String? a,
+      String? b,
+      String? c,
+      bool d,
+      String e,
+      String f,
+      String g,
+      String h,
+    })
   >
   $createElement($ProviderPointer pointer) => $ProviderElement(pointer);
 
   @override
-  ({String? a, String? b, String? c, bool d, String e, String f, String g})
+  ({
+    String? a,
+    String? b,
+    String? c,
+    bool d,
+    String e,
+    String f,
+    String g,
+    String h,
+  })
   create(Ref ref) {
     return needSetup(ref);
   }
 
   /// {@macro riverpod.override_with_value}
   Override overrideWithValue(
-    ({String? a, String? b, String? c, bool d, String e, String f, String g})
+    ({
+      String? a,
+      String? b,
+      String? c,
+      bool d,
+      String e,
+      String f,
+      String g,
+      String h,
+    })
     value,
   ) {
     return $ProviderOverride(
@@ -2748,13 +2779,14 @@ final class NeedSetupProvider
               String e,
               String f,
               String g,
+              String h,
             })
           >(value),
     );
   }
 }
 
-String _$needSetupHash() => r'bb597a72b9af6bfa6421aed848f0470c58d59481';
+String _$needSetupHash() => r'27ec04ccc39633f9321a6f845af75ba7ebf811ca';
 
 @ProviderFor(currentBrightness)
 final currentBrightnessProvider = CurrentBrightnessProvider._();

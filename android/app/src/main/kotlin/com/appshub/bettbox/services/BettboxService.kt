@@ -19,10 +19,12 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.appshub.bettbox.GlobalState
+import com.appshub.bettbox.RunState
 import com.appshub.bettbox.R
 import com.appshub.bettbox.core.Core
 import com.appshub.bettbox.models.VpnOptions
 import com.appshub.bettbox.plugins.AndroidBackendState
+import com.appshub.bettbox.plugins.VpnPlugin
 import com.appshub.bettbox.root.RootCommand
 import com.appshub.bettbox.root.RootControlClient
 import com.appshub.bettbox.root.RootNotificationOptions
@@ -193,11 +195,17 @@ class BettboxService : Service(), BaseServiceInterface {
                 if (AndroidBackendState.blocksVpn(this@BettboxService)) return
                 when (intent?.action) {
                     Intent.ACTION_SCREEN_OFF -> {
-                        GlobalState.getCurrentVPNPlugin()?.notifyScreenStateChanged(false)
+                        VpnPlugin.notifyScreenStateChanged(false)
+                        VpnPlugin.updateSpeedTicker(false)
                         return
                     }
-                    Intent.ACTION_SCREEN_ON -> GlobalState.getCurrentVPNPlugin()?.notifyScreenStateChanged(true)
+                    Intent.ACTION_SCREEN_ON -> {
+                        VpnPlugin.notifyScreenStateChanged(true)
+                        VpnPlugin.updateSpeedTicker(true)
+                    }
                 }
+                if (GlobalState.currentRunState != RunState.START && !GlobalState.isSmartStopped) return
+                lastNotificationText = null
                 resetNotificationBuilder()
                 scope.launch { startForeground() }
             }
@@ -217,7 +225,7 @@ class BettboxService : Service(), BaseServiceInterface {
                 context = this,
                 onTrim = {
                     if (!rootRuntime && !AndroidBackendState.blocksVpn(this)) {
-                        GlobalState.getCurrentVPNPlugin()?.requestGc()
+                        VpnPlugin.requestGc()
                         Core.purge(all = true)
                     }
                 },
@@ -505,7 +513,7 @@ class BettboxService : Service(), BaseServiceInterface {
         super.onTrimMemory(level)
         if (rootRuntime || AndroidBackendState.blocksVpn(this)) return
         if (level == 10 || level == 15 || level >= 40) {
-            GlobalState.getCurrentVPNPlugin()?.requestGc()
+            VpnPlugin.requestGc()
             GlobalState.notifyLowMemory()
             Core.purge(all = false)
         }

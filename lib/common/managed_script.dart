@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'path.dart';
+import 'request.dart';
 import 'route_icon.dart';
 import 'string.dart';
 
@@ -20,9 +21,48 @@ const managedFilterLowRateOption = '过滤低倍率节点';
 const managedFilterHighRateOption = '过滤高倍率节点';
 const managedLowRateGroup = '低倍率节点';
 const managedHighRateGroup = '高倍率节点';
+const managedOtherRegionGroup = '其他节点';
+const managedOtherRegionIcon = 'common/WorldMap.svg';
 const managedRateGroupIcons = {
   managedLowRateGroup: 'common/Available.svg',
   managedHighRateGroup: 'common/Airport.svg',
+};
+const managedBuiltinRuleSets = <String, List<String>>{
+  'AI': ['geosite:category-ai-!cn', 'geoip:openai'],
+  'YouTube': ['geosite:youtube'],
+  'FCM': ['geosite:googlefcm'],
+  'Google': ['geosite:google', 'geoip:google'],
+  'Telegram': ['geosite:telegram', 'geoip:telegram'],
+  'GitHub': ['geosite:github'],
+  'Microsoft': ['geosite:microsoft', 'geoip:microsoft'],
+  'Apple': ['geosite:apple', 'geoip:apple'],
+  'Steam': ['geosite:steam', 'geoip:steam'],
+  'TikTok': ['geosite:tiktok', 'geoip:tiktok'],
+  'Twitter': ['geosite:twitter', 'geoip:twitter'],
+  'Meta': ['geosite:meta', 'geoip:facebook'],
+  'Netflix': ['geosite:netflix', 'geoip:netflix'],
+  'PikPak': ['geosite:pikpak'],
+  'Spotify': ['geosite:spotify', 'geoip:spotify'],
+  'Crypto': ['geosite:category-cryptocurrency'],
+  'AdBlock': ['geosite:category-ads'],
+};
+const managedDirectRuleSets = <String, List<String>>{
+  'RULE-SET,geolocation-cn,直连': ['geosite:geolocation-cn'],
+  'RULE-SET,microsoft_cn,直连': ['geosite:microsoft@cn'],
+  'RULE-SET,games_cn,直连': ['geosite:category-games@cn'],
+  'RULE-SET,games_download_cn,直连': [
+    'geosite:category-game-platforms-download@cn',
+  ],
+  'RULE-SET,apple_cn,直连': ['geosite:apple@cn'],
+  'RULE-SET,nvidia_cn,直连': ['geosite:nvidia@cn'],
+  'RULE-SET,synology,直连': ['geosite:synology'],
+  'RULE-SET,cn_ip,直连': ['geoip:cn'],
+};
+final _managedChinaDnsSets = {
+  'geosite:cn',
+  for (final sets in managedDirectRuleSets.values)
+    for (final key in sets)
+      if (key.startsWith('geosite:')) key,
 };
 const _managedScriptAsset = 'assets/scripts/managed.js';
 const _routeCatalogAsset = 'assets/scripts/routing.json';
@@ -30,7 +70,6 @@ const _routeIconBaseUrl =
     'https://cdn.jsdelivr.net/gh/appshubcc/Qure_Style_SVG@main/icon/svg/';
 const _routeIconCommonDir = 'common/';
 const _routeIconAssetDir = 'assets/route_svg/';
-final _versionPattern = RegExp(r'^//\s*@version\s+(\d+)\s*$', multiLine: true);
 final _catalogSetPattern = RegExp(r'^(geosite|geoip):(.+)$');
 Set<String> _bundledRouteIcons = const {};
 Future<void>? _bundledRouteIconsLoad;
@@ -151,19 +190,31 @@ List<String> orderManagedGroups({
   required List<String> customs,
   required List<String> saved,
   List<String> regions = const [],
+  List<String> tail = const [],
 }) {
   final groups = [...presets];
   final anchor = groups.indexOf(managedAnchorGroup);
   groups.insertAll(anchor < 0 ? groups.length : anchor, customs);
   groups.addAll(regions);
+  final bodyCount = groups.length;
+  groups.addAll(tail);
   if (saved.isEmpty) return groups;
   final rank = {for (final (index, name) in saved.indexed) name: index};
+  final tailKey = saved.length.toDouble();
   var last = -1.0;
   final keyed = <({String name, int index, double key})>[];
   for (final (index, name) in groups.indexed) {
     final order = rank[name];
-    if (order != null) last = order.toDouble();
-    keyed.add((name: name, index: index, key: order?.toDouble() ?? last + 0.5));
+    if (index < bodyCount) {
+      if (order != null) last = order.toDouble();
+      keyed.add((
+        name: name,
+        index: index,
+        key: order?.toDouble() ?? last + 0.5,
+      ));
+    } else {
+      keyed.add((name: name, index: index, key: order?.toDouble() ?? tailKey));
+    }
   }
   keyed.sort(
     (a, b) => a.key != b.key ? a.key.compareTo(b.key) : a.index - b.index,
@@ -203,6 +254,7 @@ class CustomRuleSet {
   }
 
   static bool isValidUrl(String value) {
+    if (value.trim().isFileUrl) return true;
     final uri = Uri.tryParse(value.trim());
     return uri != null &&
         (uri.scheme == 'http' || uri.scheme == 'https') &&
@@ -244,6 +296,8 @@ class RouteCatalogIndex {
   final RouteCatalog catalog;
   final Map<String, RouteRuleSet> sets;
   final Map<String, String> icons;
+  final Map<String, int> _setIndices;
+  final Map<int, Set<int>> _ancestorsCache = {};
   final Set<String> _names;
   final Map<String, String> _aliases;
   final List<String> _sortedAliasKeys;
@@ -252,6 +306,9 @@ class RouteCatalogIndex {
   RouteCatalogIndex(this.catalog)
     : sets = {for (final set in catalog.sets) set.key: set},
       icons = routeIconIndex(catalog.icons),
+      _setIndices = {
+        for (final (index, set) in catalog.sets.indexed) set.key: index,
+      },
       _names = catalog.icons.toSet(),
       _aliases = _buildAliases(catalog, catalog.icons.toSet()),
       _sortedAliasKeys = _buildSortedAliasKeys(
@@ -262,6 +319,91 @@ class RouteCatalogIndex {
           if (service.icon case final icon? when icon.isNotEmpty)
             for (final key in service.sets) key: icon,
       };
+
+  Set<int> _ancestors(int index) {
+    final cached = _ancestorsCache[index];
+    if (cached != null) return cached;
+    final result = <int>{};
+    for (final parent in catalog.sets[index].parents) {
+      if (parent >= 0 && parent < catalog.sets.length && result.add(parent)) {
+        result.addAll(_ancestors(parent));
+      }
+    }
+    return _ancestorsCache[index] = result;
+  }
+
+  bool _setBefore(int aIndex, int bIndex, {bool broad = true}) {
+    if (aIndex == bIndex) return false;
+    final a = catalog.sets[aIndex];
+    final b = catalog.sets[bIndex];
+    if (a.type != b.type) return false;
+    if (a.type == 'geoip') {
+      return a.tag.length > 2 && b.tag.length == 2;
+    }
+    if (broad && !a.broad && b.broad) return true;
+    if (_ancestors(aIndex).contains(bIndex)) return true;
+    for (final mid in a.under) {
+      if (mid == bIndex || _ancestors(mid).contains(bIndex)) return true;
+    }
+    return false;
+  }
+
+  List<({String name, List<int> sets})> _ruleEntries(
+    Map<String, List<String>> groupSets,
+  ) => [
+    for (final MapEntry(:key, :value) in groupSets.entries)
+      if ([for (final setKey in value) ?_setIndices[setKey]] case final indices
+          when indices.isNotEmpty)
+        (name: key, sets: indices),
+  ];
+
+  List<String>? _ruleDependency(
+    ({String name, List<int> sets}) a,
+    ({String name, List<int> sets}) b, {
+    bool broad = true,
+  }) {
+    var aBeforeB = false;
+    var bBeforeA = false;
+    for (final ai in a.sets) {
+      for (final bi in b.sets) {
+        if (!aBeforeB && _setBefore(ai, bi, broad: broad)) aBeforeB = true;
+        if (!bBeforeA && _setBefore(bi, ai, broad: broad)) bBeforeA = true;
+        if (aBeforeB && bBeforeA) return null;
+      }
+    }
+    if (aBeforeB && !bBeforeA) return [a.name, b.name];
+    if (bBeforeA && !aBeforeB) return [b.name, a.name];
+    return null;
+  }
+
+  List<List<String>> ruleDependencies(
+    Map<String, List<String>> groupSets, {
+    Set<String> builtinNames = const {},
+    Map<String, List<String>> fixedSets = const {},
+  }) {
+    final entries = _ruleEntries(groupSets);
+    final fixed = _ruleEntries(fixedSets);
+    final deps = <List<String>>[];
+    for (var i = 0; i < entries.length; i++) {
+      final a = entries[i];
+      for (var j = i + 1; j < entries.length; j++) {
+        final b = entries[j];
+        if (builtinNames.contains(a.name) && builtinNames.contains(b.name)) {
+          continue;
+        }
+        if (_ruleDependency(a, b) case final dep?) deps.add(dep);
+      }
+      if (builtinNames.contains(a.name)) continue;
+      for (final b in fixed) {
+        if (a.sets.any(b.sets.contains)) {
+          deps.add([a.name, b.name]);
+        } else if (_ruleDependency(a, b, broad: false) case final dep?) {
+          deps.add(dep);
+        }
+      }
+    }
+    return deps;
+  }
 
   static Map<String, String> _buildAliases(
     RouteCatalog catalog,
@@ -350,6 +492,15 @@ class RouteCatalogIndex {
   }
 
   String? iconUrlOf(CustomRoute route) => routeIconUrl(iconOf(route));
+
+  bool chinaDns(String key) {
+    final index = _setIndices[key];
+    if (index == null || !key.startsWith('geosite:')) return false;
+    return _managedChinaDnsSets.any((scope) {
+      final scopeIndex = _setIndices[scope];
+      return scopeIndex == index || _ancestors(index).contains(scopeIndex);
+    });
+  }
 }
 
 class ManagedScript {
@@ -376,16 +527,34 @@ class ManagedScript {
     return index;
   }
 
-  static Future<List<Map<String, Object?>>> _routes(ManagedProps props) async {
+  static Future<String> _localRuleSetPath(CustomRuleSet custom) async {
+    final ext = custom.format == 'text' ? 'list' : custom.format;
+    final path = 'ruleset/custom/${custom.url.toMd5()}.$ext';
+    final target = File(p.join(await appPath.homeDirPath, path));
+    await target.parent.create(recursive: true);
+    await request.copyFileUrl(custom.url, target.path);
+    return './$path';
+  }
+
+  static Future<({List<Map<String, Object?>> routes, List<List<String>> deps})>
+  _routesAndDeps(ManagedProps props) async {
     final enabled = [
       for (final route in props.routes)
         if (route.enabled && route.sets.isNotEmpty) route,
     ];
-    if (enabled.isEmpty) return const [];
-    final index = enabled.any((route) => route.icon?.isHttpUrl != true)
-        ? await catalog()
-        : null;
-    return [
+    if (enabled.isEmpty) {
+      return (
+        routes: const <Map<String, Object?>>[],
+        deps: const <List<String>>[],
+      );
+    }
+    final needCatalog = enabled.any(
+      (route) =>
+          route.icon?.isHttpUrl != true ||
+          route.sets.any(_catalogSetPattern.hasMatch),
+    );
+    final index = needCatalog ? await catalog() : null;
+    final routes = [
       for (final route in enabled)
         {
           'name': route.name,
@@ -394,34 +563,53 @@ class ManagedScript {
           'sets': [
             for (final key in route.sets)
               if (_catalogSetPattern.firstMatch(key) case final match?)
-                {'type': match.group(1), 'tag': match.group(2)}
+                {
+                  'type': match.group(1),
+                  'tag': match.group(2),
+                  if (index?.chinaDns(key) == true) 'cn': true,
+                }
               else if (CustomRuleSet.parse(key) case final custom?)
                 {
                   'type': custom.ip ? 'geoip' : 'geosite',
                   'tag': custom.tag,
-                  'url': mirrorUrl(custom.url),
+                  if (custom.url.isFileUrl)
+                    'path': await _localRuleSetPath(custom)
+                  else
+                    'url': mirrorUrl(custom.url),
                   'format': custom.format,
                 },
           ],
         },
     ];
+    final deps = index == null
+        ? const <List<String>>[]
+        : index.ruleDependencies(
+            {
+              for (final MapEntry(:key, :value)
+                  in managedBuiltinRuleSets.entries)
+                if (props.options[key] != false && !props.removed.contains(key))
+                  key: value,
+              for (final route in enabled)
+                if (!managedBuiltinRuleSets.containsKey(route.name))
+                  route.name: route.sets,
+            },
+            builtinNames: managedBuiltinRuleSets.keys.toSet(),
+            fixedSets: managedDirectRuleSets,
+          );
+    return (routes: routes, deps: deps);
   }
 
   static const _customVersionPrefix = 'custom:';
 
-  static String _bundledVersion = '';
+  static String _bundledDigest = '';
 
-  static String get bundledVersion => _bundledVersion;
-
-  static String? parseVersion(String content) =>
-      _versionPattern.firstMatch(content)?.group(1);
+  static String get bundledDigest => _bundledDigest;
 
   static Future<String> readBundled() =>
       rootBundle.loadString(_managedScriptAsset);
 
-  static Future<void> loadBundledVersion() async {
-    final content = await readBundled();
-    _bundledVersion = parseVersion(content) ?? '';
+  static Future<void> loadBundledDigest() async {
+    _bundledDigest = (await readBundled()).toMd5();
   }
 
   static bool isCustom(ManagedProps props) =>
@@ -431,7 +619,7 @@ class ManagedScript {
       isCustom(props) ? props.syncedVersion : null;
 
   static String version(ManagedProps props) =>
-      syncedVersion(props) ?? bundledVersion;
+      syncedVersion(props) ?? _bundledDigest;
 
   static Future<String> read(ManagedProps props) async {
     if (syncedVersion(props) != null) {
@@ -441,6 +629,38 @@ class ManagedScript {
     return readBundled();
   }
 
+  static Script? cachedOptionsScript(ManagedProps props) {
+    if (isCustom(props) || _bundledDigest.isEmpty) return null;
+    return Script(
+      id: managedScriptId,
+      label: managedScriptId,
+      customOptions: props.options,
+      digest: _bundledDigest,
+    );
+  }
+
+  static Future<Script> optionsScript(ManagedProps props) async {
+    if (!isCustom(props)) {
+      final content = await readBundled();
+      if (_bundledDigest.isEmpty) _bundledDigest = content.toMd5();
+      return Script(
+        id: managedScriptId,
+        label: managedScriptId,
+        content: content,
+        customOptions: props.options,
+        digest: _bundledDigest,
+      );
+    }
+    final content = await read(props);
+    return Script(
+      id: managedScriptId,
+      label: managedScriptId,
+      content: content,
+      customOptions: props.options,
+      digest: content.toMd5(),
+    );
+  }
+
   static Future<Script> script(
     ManagedProps props, {
     String? raw,
@@ -448,9 +668,10 @@ class ManagedScript {
     List<String> nodeNames = const [],
   }) async {
     final source = raw ?? (bundled ? await readBundled() : await read(props));
-    final routes = await _routes(props);
+    final (:routes, :deps) = await _routesAndDeps(props);
     final prelude = [
       if (routes.isNotEmpty) 'const bettboxRoutes = ${jsonEncode(routes)};',
+      if (deps.isNotEmpty) 'const bettboxRuleDeps = ${jsonEncode(deps)};',
       if (props.regions case final regions?)
         'const bettboxRegions = ${jsonEncode(regions)};',
       if (props.customRegions.isNotEmpty)

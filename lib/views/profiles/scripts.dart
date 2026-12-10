@@ -22,6 +22,7 @@ import 'package:bett_box/widgets/scroll.dart';
 import 'package:bett_box/widgets/sheet.dart';
 import 'package:bett_box/widgets/text.dart';
 import 'package:bett_box/widgets/delay_animation_dialog.dart';
+import 'package:bett_box/widgets/wallpaper.dart';
 import 'package:code_forge/code_forge.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -38,8 +39,6 @@ const _optionIcons = {
   '过滤低倍率节点': Icons.trending_down,
   '过滤高倍率节点': Icons.trending_up,
   '过滤非地区节点': Icons.public_off,
-  '禁用内核QUIC流量': Icons.block,
-  '优先国内DNS加速': Icons.dns_outlined,
   '优先连接IPv6节点': Icons.looks_6_outlined,
 };
 
@@ -68,9 +67,7 @@ processScriptOptions(Map<String, dynamic> data, Script script) {
   }
   if (script.customOptions != null) {
     script.customOptions!.forEach((k, v) {
-      if (k == '屏蔽内核QUIC流量' && options.containsKey('禁用内核QUIC流量')) {
-        options['禁用内核QUIC流量'] = v;
-      } else if (options.containsKey(k)) {
+      if (options.containsKey(k)) {
         options[k] = v;
       }
     });
@@ -137,7 +134,7 @@ Future<void> showScriptOtherOptions(
   );
 }
 
-class ScriptsView extends ConsumerStatefulWidget {
+class ScriptsView extends ConsumerStatefulWidget with WallpaperProfilesTarget {
   const ScriptsView({super.key});
 
   @override
@@ -154,19 +151,11 @@ class _ScriptsViewState extends ConsumerState<ScriptsView> {
     if (res != true) {
       return;
     }
-    final id = ref
-        .read(scriptStateProvider)
-        .scripts
-        .where((script) => script.label == label)
-        .firstOrNull
-        ?.id;
-    ref.read(scriptStateProvider.notifier).del(label);
-    if (id == null) return;
-    final profiles = ref.read(profilesProvider.notifier);
-    for (final profile in ref.read(profilesProvider)) {
-      if (profile.scriptId != id) continue;
-      profiles.updateProfile(profile.id, (p) => p.copyWith(scriptId: null));
-    }
+    await globalState.appController.safeRun(
+      () => globalState.appController.deleteScript(label),
+      needLoading: true,
+      silence: false,
+    );
   }
 
   Future<void> _handleSyncScript(String id) async {
@@ -773,11 +762,13 @@ class _ScriptsViewState extends ConsumerState<ScriptsView> {
   @override
   Widget build(BuildContext context) {
     return CommonScaffold(
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          _handleImport();
-        },
-        child: AppIcon(Icons.add),
+      floatingActionButton: WallpaperFab(
+        child: FloatingActionButton(
+          onPressed: () {
+            _handleImport();
+          },
+          child: AppIcon(Icons.add),
+        ),
       ),
       actions: [
         IconButton(
@@ -812,6 +803,19 @@ class _ScriptSettingsSheet extends ConsumerWidget {
 
   void _handleChanged(WidgetRef ref, Profile profile, String? value) {
     if (value == null) return;
+    if (profile.bundle != null) {
+      final appController = globalState.appController;
+      unawaited(
+        appController.safeRun(
+          () => appController.updateBundleScript(
+            profile.id,
+            value == managedScriptId ? null : value,
+          ),
+          silence: false,
+        ),
+      );
+      return;
+    }
     ref
         .read(profilesProvider.notifier)
         .updateProfile(
@@ -829,11 +833,11 @@ class _ScriptSettingsSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final profiles = ref.watch(profilesProvider);
     final props = ref.watch(scriptStateProvider);
-    final options = [
+    final bundleOptions = [
       managedScriptId,
       for (final script in props.scripts) script.id,
-      _noScript,
     ];
+    final options = [...bundleOptions, _noScript];
     return AdaptiveSheetScaffold(
       type: type,
       body: profiles.isEmpty
@@ -861,24 +865,21 @@ class _ScriptSettingsSheet extends ConsumerWidget {
                     child: CommonCard(
                       elevated: false,
                       type: CommonCardType.filled,
-                      child: profile.bundle != null
-                          ? ListItem(
-                              title: EmojiText(label),
-                              subtitle: subtitle,
-                            )
-                          : ListItem<String>.options(
-                              title: EmojiText(label),
-                              subtitle: subtitle,
-                              trailing: const AppIcon(Icons.expand_more),
-                              delegate: OptionsDelegate(
-                                title: label,
-                                options: options,
-                                value: value,
-                                textBuilder: (value) => _labelOf(value, props),
-                                onChanged: (value) =>
-                                    _handleChanged(ref, profile, value),
-                              ),
-                            ),
+                      child: ListItem<String>.options(
+                        title: EmojiText(label),
+                        subtitle: subtitle,
+                        trailing: const AppIcon(Icons.expand_more),
+                        delegate: OptionsDelegate(
+                          title: label,
+                          options: profile.bundle != null
+                              ? bundleOptions
+                              : options,
+                          value: value,
+                          textBuilder: (value) => _labelOf(value, props),
+                          onChanged: (value) =>
+                              _handleChanged(ref, profile, value),
+                        ),
+                      ),
                     ),
                   );
                 },
@@ -926,7 +927,8 @@ class _ScriptImportOptionsDialog extends StatelessWidget {
   }
 }
 
-class _ScriptCustomOptionsSheet extends ConsumerStatefulWidget {
+class _ScriptCustomOptionsSheet extends ConsumerStatefulWidget
+    with WallpaperProfilesTarget {
   final SheetType type;
   final Script script;
   final Future<void> Function(Map<String, bool> options)? onSave;
@@ -1013,7 +1015,8 @@ class __ScriptCustomOptionsSheetState
     try {
       final applyFuture = onSave != null
           ? onSave(Map<String, bool>.from(_options))
-          : ref.read(currentProfileScriptProvider)?.id == widget.script.id
+          : ref.read(currentProfileScriptProvider)?.id == widget.script.id &&
+                ref.read(currentProfileProvider)?.bundle == null
           ? globalState.appController.applyProfile(silence: true)
           : Future.value();
       await Future.wait([applyFuture, Future.delayed(_kMinLoadingDuration)]);
@@ -1374,7 +1377,8 @@ Future<void> showGroupSwitchOptions(
   );
 }
 
-class _GroupSwitchOptionsSheet extends ConsumerStatefulWidget {
+class _GroupSwitchOptionsSheet extends ConsumerStatefulWidget
+    with WallpaperProfilesTarget {
   final SheetType type;
   final String profileId;
 

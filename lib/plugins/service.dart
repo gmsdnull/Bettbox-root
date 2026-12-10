@@ -39,9 +39,26 @@ class Service {
     _nativeEventCallbacks.remove(callback);
   }
 
-  Future<bool?> init() => methodChannel.invokeMethod<bool>('init');
+  Future<bool?> requestNotificationsPermission() =>
+      methodChannel.invokeMethod<bool>('requestNotificationsPermission');
 
-  Future<bool?> destroy() => methodChannel.invokeMethod<bool>('destroy');
+  Future<bool?> syncColdStart(
+    String data, {
+    String? scriptProfile,
+    String? scriptPath,
+  }) {
+    return methodChannel.invokeMethod<bool>('syncColdStart', {
+      'data': data,
+      'scriptProfile': scriptProfile,
+      'scriptPath': scriptPath,
+    });
+  }
+
+  Future<bool?> coldStartReady() =>
+      methodChannel.invokeMethod<bool>('coldStartReady');
+
+  Future<bool> isVpnBlocked() async =>
+      await methodChannel.invokeMethod<bool>('isVpnBlocked') ?? true;
 
   Future<bool?> startVpn() async {
     final options = await clashLib?.getAndroidVpnOptions();
@@ -61,11 +78,6 @@ class Service {
 
   Future<String?> getCurrentDns() =>
       methodChannel.invokeMethod<String>('getCurrentDns');
-
-  Future<bool> isServiceEngineRunning() async {
-    return await methodChannel.invokeMethod<bool>('isServiceEngineRunning') ??
-        false;
-  }
 
   Future<bool> getStatus() async {
     return await methodChannel.invokeMethod<bool>('status') ?? false;
@@ -127,15 +139,10 @@ class Service {
       methodChannel.invokeMethod<void>('refreshRootNotification');
 
   Future<bool?> resumeCore() => methodChannel.invokeMethod<bool>('resumeCore');
-
-  Future<bool?> reconnectIpc() =>
-      methodChannel.invokeMethod<bool>('reconnectIpc');
 }
 
 Service? get rootNotificationService =>
     system.isAndroid && !globalState.isService ? Service() : null;
 
 Service? get service =>
-    system.isAndroid && !globalState.isService && !androidBackend.isRoot
-    ? Service()
-    : null;
+    system.isAndroid && !androidBackend.isRoot ? Service() : null;

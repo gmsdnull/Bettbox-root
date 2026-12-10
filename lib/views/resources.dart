@@ -188,7 +188,7 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
           ListHeader(
             title: appLocalizations.geoBuiltInResources,
             padding: const EdgeInsets.only(
-              left: 16,
+              left: 24,
               right: 8,
               top: 4,
               bottom: 8,
@@ -580,11 +580,16 @@ class _UpdateGeoUrlFormDialogState extends State<UpdateGeoUrlFormDialog> {
       child: Wrap(
         runSpacing: 16,
         children: [
-          TextField(
-            maxLines: 5,
-            minLines: 1,
-            controller: urlController,
-            decoration: const InputDecoration(border: OutlineInputBorder()),
+          TvTextField(
+            builder: (tv) => TextField(
+              focusNode: tv.focusNode,
+              readOnly: tv.readOnly,
+              showCursor: tv.showCursor,
+              maxLines: 5,
+              minLines: 1,
+              controller: urlController,
+              decoration: const InputDecoration(border: OutlineInputBorder()),
+            ),
           ),
         ],
       ),

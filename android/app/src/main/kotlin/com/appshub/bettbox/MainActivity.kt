@@ -27,7 +27,7 @@ import io.flutter.plugins.GeneratedPluginRegistrant
 
 class MainActivity : FlutterActivity() {
     companion object {
-        private const val MAIN_ENGINE_ID = "bettbox_main_engine"
+        const val MAIN_ENGINE_ID = "bettbox_main_engine"
     }
 
     private fun isTvDevice(context: Context): Boolean {
@@ -94,13 +94,14 @@ class MainActivity : FlutterActivity() {
             GeneratedPluginRegistrant.registerWith(this)
             cache.put(MAIN_ENGINE_ID, this)
             GlobalState.flutterEngine = this
+            VpnPlugin.attach()
         }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        listOf(AndroidBackendPlugin(), VpnPlugin, AppPlugin(), ServicePlugin(), TilePlugin()).forEach { plugin ->
+        listOf(AndroidBackendPlugin(), AppPlugin(), ServicePlugin(), TilePlugin()).forEach { plugin ->
             if (flutterEngine.plugins.get(plugin.javaClass) == null) {
                 flutterEngine.plugins.add(plugin)
             }

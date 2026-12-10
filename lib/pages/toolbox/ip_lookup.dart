@@ -65,7 +65,7 @@ Future<List<String>> toolResolveHost(String host, {bool ipv6 = true}) async {
   }
 }
 
-class IpLookupPage extends ConsumerStatefulWidget {
+class IpLookupPage extends ConsumerStatefulWidget with WallpaperToolsTarget {
   final String? initialQuery;
 
   const IpLookupPage({super.key, this.initialQuery});
@@ -77,7 +77,7 @@ class IpLookupPage extends ConsumerStatefulWidget {
 class _IpLookupPageState extends ConsumerState<IpLookupPage>
     with ToolHistoryMixin<IpLookupPage> {
   @override
-  String get historyKey => 'ip';
+  ToolHistoryKey get historyKey => ToolHistoryKey.ip;
 
   final _controller = TextEditingController();
   _IpEntry _proxyExit = _IpEntry(label: appLocalizations.ipLookupProxyExit);

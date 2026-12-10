@@ -18,6 +18,7 @@ import android.util.Base64
 import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.content.getSystemService
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -25,12 +26,14 @@ import androidx.core.graphics.drawable.IconCompat
 import com.appshub.bettbox.receivers.InstallResultReceiver
 import com.appshub.bettbox.BettboxApplication
 import com.appshub.bettbox.GlobalState
+import com.appshub.bettbox.MainActivity
 import com.appshub.bettbox.R
 import com.appshub.bettbox.extensions.awaitResult
 import com.appshub.bettbox.extensions.getActionIntent
 import com.appshub.bettbox.models.Package
 import com.appshub.bettbox.widget.HomeWidgets
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -138,6 +141,7 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
 
     private var isBlockNotification = false
     private var isBlockLocalNetwork = false
+    private var localNetworkResult: MethodChannel.Result? = null
     private var isActivityAttached = false
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
@@ -243,6 +247,15 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                 activityRef?.get()?.moveTaskToBack(true)
                 result.success(true)
             }
+            "exitApp" -> {
+                result.success(true)
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    FlutterEngineCache.getInstance().remove(MainActivity.MAIN_ENGINE_ID)
+                    GlobalState.flutterEngine = null
+                    activityRef?.get()?.finishAndRemoveTask()
+                    kotlin.system.exitProcess(0)
+                }
+            }
             "notifyLowMemory" -> {
                 GlobalState.notifyLowMemory()
                 result.success(true)
@@ -309,6 +322,9 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
             "hasCameraPermission" -> {
                 result.success(hasCameraPermission())
             }
+            "requestLocalNetworkPermission" -> {
+                requestLocalNetworkPermission(result)
+            }
             "openAppSettings" -> {
                 openAppSettings()
                 result.success(true)
@@ -327,6 +343,14 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
             "isAndroidTV" -> {
                 result.success(isAndroidTV())
             }
+            "getAndroidId" -> {
+                result.success(
+                    Settings.Secure.getString(
+                        BettboxApplication.getAppContext().contentResolver,
+                        Settings.Secure.ANDROID_ID,
+                    )
+                )
+            }
             "openFcmDiagnostics" -> {
                 result.success(openFcmDiagnostics())
             }
@@ -338,6 +362,14 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
         val file = File(path)
         if (!file.isFile) return false
         val context = BettboxApplication.getAppContext()
+        val viewed = runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.update", file)
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(intent)
+        }.isSuccess
+        if (viewed) return true
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(context.packageName)
@@ -568,6 +600,19 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
         ActivityCompat.requestPermissions(activity, arrayOf(LOCAL_NETWORK_PERMISSION), LOCAL_NETWORK_PERMISSION_REQUEST_CODE)
     }
 
+    private fun requestLocalNetworkPermission(result: MethodChannel.Result) {
+        val activity = activityRef?.get()
+        if (Build.VERSION.SDK_INT < 37 || activity == null ||
+            ContextCompat.checkSelfPermission(activity, LOCAL_NETWORK_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        ) {
+            result.success(true)
+            return
+        }
+        localNetworkResult?.success(false)
+        localNetworkResult = result
+        ActivityCompat.requestPermissions(activity, arrayOf(LOCAL_NETWORK_PERMISSION), LOCAL_NETWORK_PERMISSION_REQUEST_CODE)
+    }
+
     suspend fun getText(text: String): String? = withContext(Dispatchers.Default) {
         channel.awaitResult<String>("getText", text)
     }
@@ -641,6 +686,8 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
         activityRef = null
         cachedTaskId = null
         isActivityAttached = false
+        localNetworkResult?.success(false)
+        localNetworkResult = null
     }
 
     private fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
@@ -650,7 +697,6 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
             vpnCallBack = null
             if (AndroidBackendState.blocksVpn() || callback == null) return true
             if (resultCode == FlutterActivity.RESULT_OK) {
-                GlobalState.initServiceEngine()
                 callback()
             } else {
                 ServicePlugin.notifyVpnStartFailed()
@@ -666,7 +712,11 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                 isBlockNotification = true
                 requestLocalNetworkPermission()
             }
-            LOCAL_NETWORK_PERMISSION_REQUEST_CODE -> isBlockLocalNetwork = true
+            LOCAL_NETWORK_PERMISSION_REQUEST_CODE -> {
+                isBlockLocalNetwork = true
+                localNetworkResult?.success(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+                localNetworkResult = null
+            }
         }
         return true
     }

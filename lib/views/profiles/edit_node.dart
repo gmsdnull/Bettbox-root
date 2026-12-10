@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'nodes.dart';
+import 'overlay_status.dart';
 import 'scripts.dart';
 
 const _udpTransportTypes = {
@@ -21,6 +22,7 @@ const _udpTransportTypes = {
   'hysteria2',
   'tuic',
   'shadowquic',
+  ...overlayNodeTypes,
 };
 
 const _unpickableGroups = {'自动选择', managedAnchorGroup};
@@ -198,7 +200,7 @@ class _BindingEditor extends StatelessWidget {
   }
 }
 
-class EditNodeView extends ConsumerStatefulWidget {
+class EditNodeView extends ConsumerStatefulWidget with WallpaperProfilesTarget {
   final ProxyNode? node;
   final ValueNotifier<bool> ready;
 
@@ -214,6 +216,7 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
       widget.node ?? const ProxyNode(id: '', proxy: {});
   late NodeRole _role = _initial.role;
   late bool _managedEnable = _initial.managedEnable;
+  late bool _autoConnect = _initial.autoConnect;
   late NodeBinding _managed = _initial.managed;
   late NodeBinding? _binding;
   bool _managedExpanded = false;
@@ -283,11 +286,11 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
   Future<void> _loadManaged() async {
     final name = _node?.name;
     final props = ref.read(managedSettingProvider);
-    final catalog = (await ManagedScript.catalog()).catalog;
-    final script = await ManagedScript.script(
-      props.copyWith(routes: const [], order: const []),
-      nodeNames: [?name],
-    );
+    final (catalogIndex, script) = await (
+      ManagedScript.catalog(),
+      ManagedScript.optionsScript(props),
+    ).wait;
+    final catalog = catalogIndex.catalog;
     final data = await JavaScriptRuntimeManager.extractScriptOptions(script);
     final (:options, icons: _, :policyGroupOptions) = processScriptOptions(
       data,
@@ -298,10 +301,22 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
     final regions = minimal
         ? const <String>[]
         : managedRegions(catalog, props.regions, props.customRegions);
-    final nodeRegions = data['nodeRegions'];
-    final matched = nodeRegions is Map && nodeRegions[name] is List
-        ? (nodeRegions[name] as List).whereType<String>().toSet()
-        : const <String>{};
+    var matched = const <String>{};
+    if (!minimal && regions.isNotEmpty && name != null && name.isNotEmpty) {
+      final nodeScript = await ManagedScript.script(
+        props.copyWith(routes: const [], order: const []),
+        nodeNames: [name],
+      );
+      final nodeData = await JavaScriptRuntimeManager.extractScriptOptions(
+        nodeScript,
+        cache: false,
+      );
+      if (!mounted || _node?.name != name) return;
+      final nodeRegions = nodeData['nodeRegions'];
+      if (nodeRegions is Map && nodeRegions[name] is List) {
+        matched = (nodeRegions[name] as List).whereType<String>().toSet();
+      }
+    }
     final services = minimal
         ? const <String>{}
         : {
@@ -358,6 +373,7 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
         managedEnable: _managedEnable,
         managed: _managed,
         bindings: bindings,
+        autoConnect: _autoConnect,
       );
       if (saved) {
         notifier.setNode(updated);
@@ -376,6 +392,10 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
       _nodes = nodes;
       _tested = false;
       _delay = null;
+      if (nodes.every((node) => node.isOverlay)) {
+        _role = NodeRole.regular;
+        _managed = const NodeBinding(groups: [managedManualGroup]);
+      }
     });
     unawaited(_loadManaged());
     widget.ready.value = true;
@@ -387,6 +407,9 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
       EditorPage(
         title: current.name,
         content: nodeToYaml(current.proxy),
+        onHelp: current.isOverlay
+            ? () => showOverlayHelp(current.type.toLowerCase())
+            : null,
         onSave: (editorContext, _, content) async {
           final node = await globalState.appController.safeRun(
             () => globalState.appController.updateNodeProxy(current, content),
@@ -406,7 +429,9 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
     );
   }
 
-  Future<void> _handleDelete(ProxyNode node) async {
+  Future<void> handleDelete() async {
+    final node = widget.node;
+    if (node == null) return;
     final res = await globalState.showMessage(
       title: appLocalizations.tip,
       message: TextSpan(
@@ -572,13 +597,26 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
             trailing: const AppIcon(Icons.edit_outlined),
             onTap: () => _handleEdit(node),
           ),
-          _buildDivider(),
-          ListItem(
-            title: Text(appLocalizations.connectivityTest),
-            subtitle: Text(appLocalizations.connectivityTestDesc),
-            trailing: _buildTestResult(),
-            onTap: () => _handleTest(node),
-          ),
+          if (node.isOverlay && node.isSupported) ...[
+            _buildDivider(),
+            ListItem.switchItem(
+              title: Text(appLocalizations.overlayAutoConnect),
+              subtitle: Text(appLocalizations.overlayAutoConnectDesc),
+              delegate: SwitchDelegate(
+                value: _autoConnect,
+                onChanged: (value) => setState(() => _autoConnect = value),
+              ),
+            ),
+          ],
+          if (!node.isOverlay) ...[
+            _buildDivider(),
+            ListItem(
+              title: Text(appLocalizations.connectivityTest),
+              subtitle: Text(appLocalizations.connectivityTestDesc),
+              trailing: _buildTestResult(),
+              onTap: () => _handleTest(node),
+            ),
+          ],
         ],
       ),
     );
@@ -620,6 +658,20 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
 
   List<Widget> _buildManaged(bool managed) {
     final landing = _role == NodeRole.landing;
+    final ids = {for (final node in _nodes) node.id};
+    final nodeFronts = ref.watch(
+      nodesProvider.select(
+        (nodes) => [
+          for (final node in nodes)
+            if (!ids.contains(node.id) &&
+                !node.isLanding &&
+                node.enable &&
+                node.isSupported &&
+                node.managedEnable)
+              node.name,
+        ],
+      ),
+    );
     return [
       _buildSwitch(
         title: appLocalizations.applyManaged,
@@ -632,7 +684,7 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
         _buildCard(
           _BindingEditor(
             binding: _managed,
-            fronts: _regions,
+            fronts: [..._regions, ...nodeFronts],
             groups: _managedGroups,
             tip: appLocalizations.managedNodeTip,
             warning: managed && !_frontUdp
@@ -679,9 +731,7 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
                   landing: landing,
                   groups: [
                     for (final group in groups)
-                      if (group.type == GroupType.Selector &&
-                          group.name != GroupName.GLOBAL.name)
-                        group.name,
+                      if (group.name != GroupName.GLOBAL.name) group.name,
                   ],
                   onPickFront: () => _handlePickFront(),
                   onChanged: (value) => setState(() => _binding = value),
@@ -709,6 +759,8 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
         padding: EdgeInsets.fromLTRB(16, 12 + rise, 16, 24),
         children: [
           _buildNode(),
+          if (_node case final node? when node.isOverlay && node.isSupported)
+            OverlayStatusView(key: ValueKey(node.id), id: node.id),
           ListHeader(
             title: appLocalizations.nodeRole,
             padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
@@ -740,22 +792,6 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
               ),
             ),
             if (expanded) ..._buildManaged(managed),
-          ],
-          if (widget.node case final node?) ...[
-            const SizedBox(height: 20),
-            Center(
-              child: TextButton.icon(
-                onPressed: () => _handleDelete(node),
-                icon: AppIcon(
-                  Icons.delete_outlined,
-                  color: context.colorScheme.error,
-                ),
-                label: Text(
-                  appLocalizations.delete,
-                  style: TextStyle(color: context.colorScheme.error),
-                ),
-              ),
-            ),
           ],
         ],
       ),

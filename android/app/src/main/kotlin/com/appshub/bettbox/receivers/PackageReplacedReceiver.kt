@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import com.appshub.bettbox.ColdStart
 import com.appshub.bettbox.GlobalState
 import com.appshub.bettbox.plugins.AndroidBackendState
 
@@ -16,15 +17,14 @@ class PackageReplacedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         if (AndroidBackendState.blocksVpn(context)) return
-        val pending = goAsync()
         if (Build.VERSION.SDK_INT >= 36) {
+            val pending = goAsync()
             GlobalState.handleStart(skipDebounce = true)
+            ColdStart.awaitLaunch(pending::finish)
         } else {
             runCatching {
                 android.net.VpnService.prepare(context)
             }.onFailure { Log.e(TAG, "Prepare failed", it) }
         }
-        
-        pending.finish()
     }
 }

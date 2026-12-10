@@ -37,6 +37,7 @@ type ExportConfigParams struct {
 	ExpandProviders bool   `json:"expand-providers"`
 	ProvidersPath   string `json:"providers-path"`
 	Refresh         bool   `json:"refresh"`
+	NodeDns         bool   `json:"node-dns"`
 }
 
 type InitParams struct {
@@ -116,7 +117,6 @@ const (
 	shutdownMethod                       Method = "shutdown"
 	validateConfigMethod                 Method = "validateConfig"
 	importProfileMethod                  Method = "importProfile"
-	downloadProfileMethod                Method = "downloadProfile"
 	decryptAgeConfigMethod               Method = "decryptAgeConfig"
 	updateConfigMethod                   Method = "updateConfig"
 	getProxiesMethod                     Method = "getProxies"
@@ -133,7 +133,6 @@ const (
 	resetConnectionsMethod               Method = "resetConnectionsMethod"
 	closeConnectionMethod                Method = "closeConnection"
 	closeGroupConnectionsMethod          Method = "closeGroupConnections"
-	getDialerDependentsMethod            Method = "getDialerDependents"
 	checkDialerUDPMethod                 Method = "checkDialerUdp"
 	getExternalProvidersMethod           Method = "getExternalProviders"
 	getExternalProviderMethod            Method = "getExternalProvider"
@@ -184,8 +183,11 @@ const (
 	cancelIperfClientMethod              Method = "cancelIperfClient"
 	startLocalPingMethod                 Method = "startLocalPing"
 	cancelLocalPingMethod                Method = "cancelLocalPing"
+	startTracerouteMethod                Method = "startTraceroute"
+	cancelTracerouteMethod               Method = "cancelTraceroute"
 	routeTraceMethod                     Method = "routeTrace"
 	dnsQueryMethod                       Method = "dnsQuery"
+	dnsTraceMethod                       Method = "dnsTrace"
 	mrsPrepareMethod                     Method = "mrsPrepare"
 	mrsLookupMethod                      Method = "mrsLookup"
 	mrsDumpMethod                        Method = "mrsDump"
@@ -197,6 +199,8 @@ const (
 	parseNodesMethod                     Method = "parseNodes"
 	registerWarpMethod                   Method = "registerWarp"
 	testNodeMethod                       Method = "testNode"
+	getOverlayStatusMethod               Method = "getOverlayStatus"
+	pruneOverlayMethod                   Method = "pruneOverlay"
 	storeClearMethod                     Method = "storeClear"
 	cancelMrsLookupMethod                Method = "cancelMrsLookup"
 	startToolProxyMethod                 Method = "startToolProxy"

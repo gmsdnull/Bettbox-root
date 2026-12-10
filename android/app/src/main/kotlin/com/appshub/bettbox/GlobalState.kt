@@ -7,25 +7,19 @@ import android.os.SystemClock
 import android.service.quicksettings.TileService
 import com.appshub.bettbox.plugins.AndroidBackendState
 import com.appshub.bettbox.plugins.AppPlugin
-import com.appshub.bettbox.plugins.ServicePlugin
 import com.appshub.bettbox.plugins.TilePlugin
 import com.appshub.bettbox.plugins.VpnPlugin
 import com.appshub.bettbox.services.BettboxTileService
 import com.appshub.bettbox.widget.HomeWidgets
-import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.embedding.engine.dart.DartExecutor
-import io.flutter.plugins.GeneratedPluginRegistrant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -47,6 +41,7 @@ object GlobalState {
 
     private const val TOGGLE_DEBOUNCE_MS = 1000L
     private const val PENDING_TIMEOUT_MS = 5000L
+    private const val COLD_START_TIMEOUT_MS = 45_000L
     private const val STOP_LOCK_TIMEOUT_MS = 5000L
 
     @Volatile
@@ -62,7 +57,6 @@ object GlobalState {
     private var pendingTimeoutJob: Job? = null
 
     var flutterEngine: FlutterEngine? = null
-    private var serviceEngine: FlutterEngine? = null
 
     @Volatile
     var isSmartStopped = false
@@ -133,10 +127,10 @@ object GlobalState {
         }
     }
 
-    private fun startPendingTimeout() {
+    private fun startPendingTimeout(timeoutMs: Long = PENDING_TIMEOUT_MS) {
         pendingTimeoutJob?.cancel()
         pendingTimeoutJob = scope.launch {
-            delay(PENDING_TIMEOUT_MS)
+            delay(timeoutMs)
             if (currentRunState == RunState.PENDING) {
                 android.util.Log.w("GlobalState", "PENDING state timeout, resetting to STOP")
                 updateRunState(RunState.STOP)
@@ -174,10 +168,8 @@ object GlobalState {
         }.getOrDefault(false)
     }
 
-    fun getCurrentAppPlugin(): AppPlugin? {
-        val currentEngine = flutterEngine ?: serviceEngine
-        return currentEngine?.plugins?.get(AppPlugin::class.java) as? AppPlugin
-    }
+    fun getCurrentAppPlugin(): AppPlugin? =
+        flutterEngine?.plugins?.get(AppPlugin::class.java) as? AppPlugin
 
     fun syncStatus() {
         if (AndroidBackendState.blocksVpn()) return
@@ -188,17 +180,11 @@ object GlobalState {
 
     suspend fun getText(text: String): String = getCurrentAppPlugin()?.getText(text) ?: ""
 
-    fun getCurrentTilePlugin(): TilePlugin? {
-        val currentEngine = flutterEngine ?: serviceEngine
-        return currentEngine?.plugins?.get(TilePlugin::class.java) as? TilePlugin
-    }
-
-    fun getCurrentVPNPlugin(): VpnPlugin? {
-        return serviceEngine?.plugins?.get(VpnPlugin::class.java) as? VpnPlugin
-    }
+    fun getCurrentTilePlugin(): TilePlugin? =
+        flutterEngine?.plugins?.get(TilePlugin::class.java) as? TilePlugin
 
     fun handleToggle() {
-        if (AndroidBackendState.blocksVpn()) return
+        if (AndroidBackendState.blocksColdStart()) return
         if (!acquireToggleSlot()) return
         when (currentRunState) {
             RunState.START -> handleStop(skipDebounce = true)
@@ -207,32 +193,27 @@ object GlobalState {
         }
     }
 
-    fun handleStart(skipDebounce: Boolean = false): Boolean {
-        return runLock.withLock {
-            if (AndroidBackendState.blocksVpn()) return@withLock false
-            if (!skipDebounce && !acquireToggleSlot()) return@withLock false
-            if (currentRunState != RunState.STOP) return@withLock false
-            updateRunState(RunState.PENDING)
-            startPendingTimeout()
-            getCurrentTilePlugin()?.handleStart() ?: initServiceEngine()
-            true
-        }
+    fun handleStart(skipDebounce: Boolean = false): Boolean = runLock.withLock {
+        if (AndroidBackendState.blocksColdStart()) return@withLock false
+        if (!skipDebounce && !acquireToggleSlot()) return@withLock false
+        if (currentRunState != RunState.STOP) return@withLock false
+
+        updateRunState(RunState.PENDING)
+        val tilePlugin = getCurrentTilePlugin()
+        startPendingTimeout(if (tilePlugin != null) PENDING_TIMEOUT_MS else COLD_START_TIMEOUT_MS)
+        tilePlugin?.handleStart() ?: ColdStart.start()
+        true
     }
 
     fun handleStop(skipDebounce: Boolean = false) {
-        if (AndroidBackendState.blocksVpn()) return
-        if (!skipDebounce && !acquireToggleSlot()) return
-        if (currentRunState != RunState.START) return
-
-        updateRunState(RunState.PENDING)
-        startPendingTimeout()
         runLock.withLock {
-            val tilePlugin = getCurrentTilePlugin()
-            if (tilePlugin != null) {
-                tilePlugin.handleStop()
-            } else {
-                VpnPlugin.handleStop(force = true)
-            }
+            if (AndroidBackendState.blocksVpn()) return
+            if (!skipDebounce && !acquireToggleSlot()) return
+            if (currentRunState != RunState.START) return
+
+            updateRunState(RunState.PENDING)
+            startPendingTimeout()
+            getCurrentTilePlugin()?.handleStop() ?: ColdStart.stop()
         }
     }
 
@@ -245,59 +226,7 @@ object GlobalState {
         }
     }
 
-    fun handleTryDestroy() {
-        if (flutterEngine == null) destroyServiceEngine()
-    }
-
-    fun destroyServiceEngine() {
-        runLock.withLock {
-            serviceEngine?.destroy()
-            serviceEngine = null
-        }
-    }
-
-    fun initServiceEngine(flags: List<String>? = null) {
-        runLock.withLock {
-            if (AndroidBackendState.blocksVpn() || serviceEngine != null) return
-            
-            val defaultArgs = if (flutterEngine == null && !isCurrentlyStopping()) listOf("quick") else null
-            val args = flags ?: defaultArgs
-            
-            val app = BettboxApplication.getAppContext() as BettboxApplication
-            val vpnService = DartExecutor.DartEntrypoint(
-                FlutterInjector.instance().flutterLoader().findAppBundlePath(),
-                "_service"
-            )
-            val options = io.flutter.embedding.engine.FlutterEngineGroup.Options(app).apply {
-                dartEntrypoint = vpnService
-                dartEntrypointArgs = args
-            }
-            
-            serviceEngine = app.engineGroup.createAndRunEngine(options).apply {
-                GeneratedPluginRegistrant.registerWith(this)
-                listOf(VpnPlugin, AppPlugin(), TilePlugin(), ServicePlugin()).forEach { plugin ->
-                    if (plugins.get(plugin.javaClass) == null) {
-                        plugins.add(plugin)
-                    }
-                }
-                plugins.remove(dev.steenbakker.mobile_scanner.MobileScannerPlugin::class.java)
-                plugins.remove(io.flutter.plugins.imagepicker.ImagePickerPlugin::class.java)
-                plugins.remove(com.mr.flutter.plugin.filepicker.FilePickerPlugin::class.java)
-                plugins.remove(io.material.plugins.dynamic_color.DynamicColorPlugin::class.java)
-            }
-        }
-    }
-
-    fun isServiceEngineRunning(): Boolean = serviceEngine != null
-
     fun notifyLowMemory() {
-        runCatching {
-            (flutterEngine ?: serviceEngine)?.dartExecutor?.notifyLowMemoryWarning()
-        }
-    }
-
-    fun reconnectIpc() {
-        if (AndroidBackendState.blocksVpn()) return
-        (serviceEngine?.plugins?.get(TilePlugin::class.java) as? TilePlugin)?.handleReconnectIpc()
+        runCatching { flutterEngine?.dartExecutor?.notifyLowMemoryWarning() }
     }
 }

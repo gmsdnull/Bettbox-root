@@ -9,19 +9,20 @@ import (
 
 	"github.com/dlclark/regexp2"
 	"github.com/metacubex/mihomo/adapter"
-	"github.com/metacubex/mihomo/common/convert"
+	"github.com/metacubex/mihomo/adapter/outbound"
 	"github.com/metacubex/mihomo/common/utils"
-	"github.com/metacubex/mihomo/common/yaml"
 	"github.com/metacubex/mihomo/config"
 )
 
 type PatchNode struct {
-	Proxy   map[string]any `json:"proxy"`
-	Dialer  string         `json:"dialer"`
-	Groups  []string       `json:"groups"`
-	Beside  string         `json:"beside"`
-	Regions bool           `json:"regions"`
-	Landing bool           `json:"landing"`
+	ID          string         `json:"id"`
+	Proxy       map[string]any `json:"proxy"`
+	Dialer      string         `json:"dialer"`
+	Groups      []string       `json:"groups"`
+	Beside      string         `json:"beside"`
+	Regions     bool           `json:"regions"`
+	Landing     bool           `json:"landing"`
+	AutoConnect bool           `json:"auto-connect"`
 }
 
 const (
@@ -45,9 +46,10 @@ func cloneMapping(source map[string]any) map[string]any {
 }
 
 type parseNodesResult struct {
-	Proxies []map[string]any `json:"proxies"`
-	Invalid int              `json:"invalid"`
-	Error   string           `json:"error"`
+	Proxies     []map[string]any `json:"proxies"`
+	Invalid     int              `json:"invalid"`
+	Error       string           `json:"error"`
+	Unsupported bool             `json:"unsupported,omitempty"`
 }
 
 func nodeMappings(value any) []map[string]any {
@@ -72,18 +74,17 @@ func nodeMappings(value any) []map[string]any {
 }
 
 func parseNodes(text string) ([]map[string]any, int, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
+	text = invisibleChars.Replace(text)
+	if strings.TrimSpace(text) == "" {
 		return nil, 0, errors.New("empty content")
 	}
-	var mappings []map[string]any
-	var decoded any
-	if err := yaml.Unmarshal([]byte(text), &decoded); err == nil {
-		mappings = nodeMappings(decoded)
-	}
+	mappings, yamlErr := yamlNodeMappings(text)
 	if len(mappings) == 0 {
-		converted, err := convert.ConvertsV2Ray([]byte(text))
+		converted, err := convertShareLinks(text)
 		if err != nil {
+			if yamlErr != nil && !strings.Contains(text, "://") {
+				return nil, 0, yamlErr
+			}
 			return nil, 0, err
 		}
 		mappings = converted
@@ -91,12 +92,24 @@ func parseNodes(text string) ([]map[string]any, int, error) {
 	valid := make([]map[string]any, 0, len(mappings))
 	var lastErr error
 	for _, mapping := range mappings {
-		name, _ := mapping["name"].(string)
-		if strings.TrimSpace(name) == "" {
+		if !ensureNodeName(mapping) {
 			lastErr = errors.New("missing name")
 			continue
 		}
 		delete(mapping, "dialer-proxy")
+		if isOverlayProxy(mapping) {
+			if kind, _ := mapping["type"].(string); !outbound.OverlaySupported(kind) {
+				lastErr = errOverlayUnsupported
+				continue
+			}
+			delete(mapping, "state-dir")
+			if err := probeOverlayProxy(mapping); err != nil {
+				lastErr = err
+				continue
+			}
+			valid = append(valid, mapping)
+			continue
+		}
 		proxy, err := adapter.ParseProxy(mapping)
 		if err != nil {
 			lastErr = err
@@ -121,6 +134,7 @@ func handleParseNodes(text string) string {
 	result.Invalid = invalid
 	if err != nil {
 		result.Error = err.Error()
+		result.Unsupported = errors.Is(err, errOverlayUnsupported)
 	}
 	data, err := json.Marshal(result)
 	if err != nil {
@@ -288,6 +302,12 @@ func patchNodes(raw *config.RawConfig, nodes []PatchNode) {
 		proxy := cloneMapping(node.Proxy)
 		proxy["name"] = name
 		delete(proxy, "dialer-proxy")
+		if isOverlayProxy(proxy) {
+			delete(proxy, "state-dir")
+			if dir, ok := overlayStateDir(node.ID); ok {
+				proxy["state-dir"] = dir
+			}
+		}
 		dialer := ""
 		if node.Dialer != "" {
 			_, isGroup := groups[node.Dialer]

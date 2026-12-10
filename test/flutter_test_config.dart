@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bett_box/clash/root_backend.dart';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/state.dart';
 import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
@@ -8,6 +9,10 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   globalState.backgroundMode.value;
   routeIdleObserver.busy.value;
   MediaUnlockStateNotifier().state.value;
+  // ChangeNotifier reports creation lazily on the first listener registration.
+  void onBackendChanged() {}
+  androidBackend.addListener(onBackendChanged);
+  androidBackend.removeListener(onBackendChanged);
   LeakTesting.enable();
   LeakTesting.settings = LeakTesting.settings.withIgnored(
     createdByTestHelpers: true,

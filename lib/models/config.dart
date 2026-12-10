@@ -10,7 +10,16 @@ import 'models.dart';
 part 'generated/config.freezed.dart';
 part 'generated/config.g.dart';
 
+const _restoredBypassDomain = [
+  '*.jd.com',
+  '*.360buyimg.com',
+  '*.zhihu.com',
+  '*.zhimg.com',
+  '*.qq.com',
+];
+
 const defaultBypassDomain = [
+  ..._restoredBypassDomain,
   'localhost',
   '127.*',
   '[::1]',
@@ -228,6 +237,10 @@ abstract class AppSettingProps with _$AppSettingProps {
     List<SidebarFlyoutEntry> sidebarFlyoutEntries,
     String? dashboardTitle,
     @Default(false) bool dashboardWatermark,
+    @JsonKey(unknownEnumValue: DashboardPanel.zashboard)
+    @Default(DashboardPanel.zashboard)
+    DashboardPanel dashboardPanel,
+    @Default(true) bool dashboardPanelHttps,
     @Default(<String>[]) List<String> toolboxTiles,
     @JsonKey(unknownEnumValue: MrsTapAction.viewRules)
     @Default(MrsTapAction.viewRules)
@@ -237,6 +250,7 @@ abstract class AppSettingProps with _$AppSettingProps {
     @Default(true) bool ipRiskAlert,
     @Default(IperfOptions()) IperfOptions iperfOptions,
     @Default(LocalPingOptions()) LocalPingOptions localPingOptions,
+    @Default(TracerouteOptions()) TracerouteOptions tracerouteOptions,
     @Default(defaultAndroidDashboardSizes)
     Map<String, String> mobileDashboardSizes,
     @Default(<String, String>{}) Map<String, String> desktopDashboardSizes,
@@ -325,7 +339,8 @@ abstract class VpnProps with _$VpnProps {
     @Default(false) bool storeFix,
     @Default(false) bool networkFix,
     @Default(false) bool loopbackProtection,
-    @Default(false) bool disableQuic,
+    @Default(true) bool disableQuic,
+    @Default(false) bool disableQuicBypassDirect,
     @Default(false) bool highPriorityNotification,
     @Default(false) bool networkSpeedNotification,
     @Default(false) bool trayEnhancement,
@@ -350,13 +365,9 @@ abstract class VpnProps with _$VpnProps {
 const _removedBypassDomain = {
   '::1',
   '*jd.com',
-  '*.jd.com',
   '*zhihu.com',
-  '*.zhihu.com',
   '*zhimg.com',
-  '*.zhimg.com',
   '*360buyimg.com',
-  '*.360buyimg.com',
 };
 
 List<String> bypassDomainSafeFromJson(List<dynamic>? bypassDomain) {
@@ -387,6 +398,7 @@ abstract class NetworkProps with _$NetworkProps {
     @Default(true) bool bypassPrivateRoute,
     @Default([]) List<String> bypassPrivateRouteAddress,
     @Default(ProfileSwitchMode.hotReload) ProfileSwitchMode profileSwitchMode,
+    @Default(1) int bypassDomainRevision,
   }) = _NetworkProps;
 
   factory NetworkProps.fromJson(Map<String, Object?>? json) =>
@@ -438,6 +450,37 @@ abstract class TextScale with _$TextScale {
 }
 
 @freezed
+abstract class WallpaperProps with _$WallpaperProps {
+  const factory WallpaperProps({
+    String? file,
+    @Default(WallpaperEffect.top)
+    @JsonKey(unknownEnumValue: WallpaperEffect.top)
+    WallpaperEffect effect,
+    double? fade,
+    double? blur,
+    double? title,
+    double? opacity,
+    double? sidebar,
+    @Default(WallpaperSidebar.card)
+    @JsonKey(unknownEnumValue: WallpaperSidebar.card)
+    WallpaperSidebar sidebarStyle,
+    double? navBar,
+    double? veil,
+    @Default(true) bool legible,
+    @Default({WallpaperPage.editor})
+    @JsonKey(unknownEnumValue: WallpaperPage.editor)
+    Set<WallpaperPage> hiddenPages,
+    @Default(0.5) double focusX,
+    @Default(0.5) double focusY,
+    @Default(false) bool separate,
+    @Default([]) List<WallpaperProps> history,
+  }) = _WallpaperProps;
+
+  factory WallpaperProps.fromJson(Map<String, Object?> json) =>
+      _$WallpaperPropsFromJson(json);
+}
+
+@freezed
 abstract class ThemeProps with _$ThemeProps {
   const factory ThemeProps({
     int? primaryColor,
@@ -448,6 +491,10 @@ abstract class ThemeProps with _$ThemeProps {
     @Default(false) bool useHarmonyFont,
     @Default(true) bool usePhosphorIcons,
     @Default(false) bool invertTrayIcon,
+    @Default(WallpaperProps()) WallpaperProps wallpaper,
+    @JsonKey(unknownEnumValue: ActionStyle.plain)
+    @Default(ActionStyle.plain)
+    ActionStyle actionStyle,
   }) = _ThemeProps;
 
   factory ThemeProps.fromJson(Map<String, Object?> json) =>
@@ -481,7 +528,9 @@ extension ScriptPropsExt on ScriptProps {
       scripts.where((script) => script.id == id).firstOrNull;
 
   Script? scriptOf(Profile profile) =>
-      profile.isManaged ? null : findScript(profile.scriptId);
+      profile.isManaged || profile.bundle?.scriptKey != null
+      ? null
+      : findScript(profile.scriptId);
 
   Future<ScriptProps> externalize() async {
     if (scripts.every((script) => script.content.isEmpty)) return this;
@@ -552,6 +601,8 @@ abstract class Config with _$Config {
     @Default([]) List<Profile> profiles,
     @Default([]) List<HotKeyAction> hotKeyActions,
     String? currentProfileId,
+    @Default(false) bool overrideDns,
+    @Default(true) bool nodeDns,
     @Default(false) bool overrideNtp,
     @Default(false) bool overrideSniffer,
     @Default(false) bool overrideTunnel,
@@ -573,6 +624,8 @@ abstract class Config with _$Config {
     @Default([]) List<ProxyNode> nodes,
     @Default('') String nodeExcludeFilter,
     @Default(5000) int healthCheckTimeout,
+    int? testInterval,
+    int? testTolerance,
   }) = _Config;
 
   factory Config.fromJson(Map<String, Object?> json) => _$ConfigFromJson(json);
@@ -672,8 +725,56 @@ abstract class Config with _$Config {
       }
     } catch (_) {}
 
-    return Config.fromJson(json);
+    try {
+      final networkProps = json['networkProps'];
+      final bypassDomain = networkProps is Map
+          ? networkProps['bypassDomain']
+          : null;
+      if (networkProps is Map && networkProps['bypassDomainRevision'] == null) {
+        if (bypassDomain is List) {
+          networkProps['bypassDomain'] = [
+            ..._restoredBypassDomain.where((e) => !bypassDomain.contains(e)),
+            ...bypassDomain,
+          ];
+        }
+        networkProps['bypassDomainRevision'] = 1;
+      }
+    } catch (_) {}
+
+    try {
+      return Config.fromJson(json);
+    } catch (e) {
+      commonPrint.warn('Config partially invalid: $e');
+      return Config.fromJson(_dropInvalidSections(json));
+    }
   }
+}
+
+bool _isValidConfig(Map<String, Object?> json) {
+  try {
+    Config.fromJson(json);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+Map<String, Object?> _dropInvalidSections(Map<String, Object?> json) {
+  final result = <String, Object?>{};
+  for (final MapEntry(:key, :value) in json.entries) {
+    if (_isValidConfig({key: value})) {
+      result[key] = value;
+    } else if (value is List) {
+      result[key] = [
+        for (final item in value)
+          if (_isValidConfig({
+            key: [item],
+          }))
+            item,
+      ];
+    }
+  }
+  return result;
 }
 
 const _legacySkipDstAddress = {

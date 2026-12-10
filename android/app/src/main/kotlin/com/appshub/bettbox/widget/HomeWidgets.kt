@@ -9,7 +9,9 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import com.appshub.bettbox.ColdStart
 import com.appshub.bettbox.GlobalState
+import com.appshub.bettbox.plugins.AndroidBackendState
 import com.appshub.bettbox.plugins.AppPlugin
 import com.appshub.bettbox.root.RootShortcutControl
 import org.json.JSONObject
@@ -31,6 +33,14 @@ abstract class HomeWidgetProvider : AppWidgetProvider() {
                     pending.finish()
                 }
             }
+            return
+        }
+        if (intent.action == HomeWidgets.ACTION_TOGGLE) {
+            // A stale VPN widget click must not operate the Root backend.
+            if (AndroidBackendState.blocksVpn(context)) return
+            val pending = goAsync()
+            GlobalState.handleToggle()
+            ColdStart.awaitLaunch(pending::finish)
             return
         }
         val refreshRoot = RootShortcutControl.isRoot(context) && intent.action in setOf(
@@ -93,6 +103,7 @@ object HomeWidgets {
     const val EXTRA_ACTION = "bettbox.home_widget.action"
     const val ACTION_REFRESH = "refresh"
     const val ACTION_ROOT_TOGGLE = "com.appshub.bettbox.home_widget.ROOT_TOGGLE"
+    const val ACTION_TOGGLE = "com.appshub.bettbox.home_widget.TOGGLE"
     private val main = Handler(Looper.getMainLooper())
 
     @Volatile
@@ -172,6 +183,11 @@ object HomeWidgets {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
+
+    fun toggleIntent(context: Context, style: HomeWidgetStyle): Intent? =
+        providers.firstOrNull { it.second == style }?.let {
+            Intent(context, it.first).setAction(ACTION_TOGGLE)
+        }
 
     fun launchIntent(context: Context, action: String?): Intent? =
         context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {

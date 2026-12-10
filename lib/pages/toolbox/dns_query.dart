@@ -1,5 +1,6 @@
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/models/models.dart';
 import 'package:bett_box/providers/providers.dart';
 import 'package:bett_box/state.dart';
@@ -31,7 +32,7 @@ String _modeLabel(_DnsMode mode) => switch (mode) {
   _DnsMode.custom => appLocalizations.custom,
 };
 
-class DnsQueryPage extends ConsumerStatefulWidget {
+class DnsQueryPage extends ConsumerStatefulWidget with WallpaperToolsTarget {
   final String? initialDomain;
 
   const DnsQueryPage({super.key, this.initialDomain});
@@ -58,7 +59,7 @@ class _DnsQueryPageState extends ConsumerState<DnsQueryPage>
   int _serial = 0;
 
   @override
-  String get historyKey => 'dns';
+  ToolHistoryKey get historyKey => ToolHistoryKey.dns;
 
   @override
   void initState() {
@@ -206,9 +207,11 @@ class _DnsQueryPageState extends ConsumerState<DnsQueryPage>
                 ),
                 if (showServer) ...[
                   const SizedBox(height: 12),
-                  ToolTvField(
-                    controller: _serverController,
-                    child: TextField(
+                  TvTextField(
+                    builder: (tv) => TextField(
+                      focusNode: tv.focusNode,
+                      readOnly: tv.readOnly,
+                      showCursor: tv.showCursor,
                       controller: _serverController,
                       autocorrect: false,
                       keyboardType: TextInputType.url,
@@ -403,7 +406,7 @@ String? _routeTip(DnsQueryResult result) {
     _ => null,
   };
   if (mode == null) return null;
-  final hosts = result.route == 'hosts';
+  final hosts = result.outboundHosts;
   final outbound = switch (result.outboundType) {
     '' => null,
     'Direct' =>

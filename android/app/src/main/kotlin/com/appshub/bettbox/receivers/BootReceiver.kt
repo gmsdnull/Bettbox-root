@@ -4,7 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import com.appshub.bettbox.GlobalState
+import com.appshub.bettbox.ColdStart
 import com.appshub.bettbox.plugins.AndroidBackendState
 import java.util.concurrent.TimeUnit
 
@@ -34,7 +34,8 @@ class BootReceiver : BroadcastReceiver() {
 
             if (autoLaunch) {
                 Log.d(TAG, "AutoLaunch enabled, triggering silent background boot")
-                GlobalState.initServiceEngine(listOf("boot"))
+                val pending = goAsync()
+                ColdStart.boot(pending::finish)
             } else {
                 Log.d(TAG, "AutoLaunch disabled, skipping background boot")
             }

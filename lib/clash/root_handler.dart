@@ -26,7 +26,6 @@ class RootClashHandler extends ClashHandlerInterface {
   static const offlineMethods = {
     ActionMethod.validateConfig,
     ActionMethod.importProfile,
-    ActionMethod.downloadProfile,
     ActionMethod.getConfig,
     ActionMethod.getRuntimeConfig,
     ActionMethod.getProxyConfig,
@@ -60,7 +59,6 @@ class RootClashHandler extends ClashHandlerInterface {
     ActionMethod.getLogs,
     ActionMethod.getExternalProviders,
     ActionMethod.getExternalProvider,
-    ActionMethod.getDialerDependents,
     ActionMethod.checkDialerUdp,
     ActionMethod.asyncTestDelay,
     ActionMethod.asyncTestDelays,
@@ -150,7 +148,6 @@ class RootClashHandler extends ClashHandlerInterface {
     ActionMethod.updateExpandedProvider,
     ActionMethod.exportConfig,
     ActionMethod.mergeProfiles,
-    ActionMethod.downloadProfile,
     ActionMethod.convertAgeSecretKeyToPublicKey,
   };
 
@@ -218,11 +215,6 @@ class RootClashHandler extends ClashHandlerInterface {
     Object? data,
     Duration? timeout,
   ) async {
-    // Root downloads are app-local; never use a leftover in-process tunnel.
-    if (method == ActionMethod.downloadProfile) {
-      final params = jsonDecode(data as String) as Map<String, Object?>;
-      data = jsonEncode({...params, 'direct': true});
-    }
     final ready = _profileTools ??= _initProfileTools();
     try {
       await ready;

@@ -44,6 +44,8 @@ extension AndroidRootAppController on AppController {
       } else if (method == 'runStateChanged') {
         if (arguments == 'STOP' && globalState.isStart) {
           await updateStatus(false);
+        } else if (arguments == 'START' && !globalState.isStart) {
+          await globalState.syncVpnState();
         }
       } else if (method == 'screenStateChanged') {
         await globalState.handleScreenStateChanged(arguments as bool? ?? true);
@@ -479,7 +481,6 @@ extension AndroidRootAppController on AppController {
               clashCore.supportsAction(ActionMethod.closeGroupConnections)) {
             await clashCore.closeGroupConnections(group);
           }
-          unawaited(_retestDialerDependents(group));
           // Root updates its selected map in the daemon, not in the app profile.
           // Force the explicit user action through the detection path after the
           // fresh group snapshot is visible, even if the old and new keys race.

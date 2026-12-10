@@ -14,7 +14,9 @@ import android.os.Parcel
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.appshub.bettbox.ColdStart
 import com.appshub.bettbox.GlobalState
+import com.appshub.bettbox.RunState
 import com.appshub.bettbox.core.Core
 import com.appshub.bettbox.extensions.getIpv4RouteAddress
 import com.appshub.bettbox.extensions.getIpv6RouteAddress
@@ -60,22 +62,26 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
     override fun onCreate() {
         super.onCreate()
         if (AndroidBackendState.blocksVpn(this)) {
+            isStopped = true
             stopSelf()
             return
         }
-        GlobalState.initServiceEngine()
 
         unlockReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
+                if (AndroidBackendState.blocksVpn(this@BettboxVpnService)) return
                 when (intent?.action) {
                     Intent.ACTION_SCREEN_OFF -> {
-                        GlobalState.getCurrentVPNPlugin()?.notifyScreenStateChanged(false)
+                        VpnPlugin.notifyScreenStateChanged(false)
+                        VpnPlugin.updateSpeedTicker(false)
                         return
                     }
                     Intent.ACTION_SCREEN_ON -> {
-                        GlobalState.getCurrentVPNPlugin()?.notifyScreenStateChanged(true)
+                        VpnPlugin.notifyScreenStateChanged(true)
+                        VpnPlugin.updateSpeedTicker(true)
                     }
                 }
+                if (GlobalState.currentRunState != RunState.START && !GlobalState.isSmartStopped) return
                 lastNotificationText = null
                 resetNotificationBuilder()
                 CoroutineScope(Dispatchers.Main).launch {
@@ -97,15 +103,19 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
         fairMemoryHelper.register(
             context = this,
             onTrim = {
-                GlobalState.getCurrentVPNPlugin()?.requestGc()
-                Core.purge(all = true)
+                if (!AndroidBackendState.blocksVpn(this)) {
+                    VpnPlugin.requestGc()
+                    Core.purge(all = true)
+                }
             },
             onKill = { /* system will kill process; service has no extra state to save */ }
         )
+        ColdStart.resume()
     }
 
     override suspend fun start(options: VpnOptions): Int = with(Builder()) {
         if (AndroidBackendState.blocksVpn(this@BettboxVpnService)) return@with -1
+        isStopped = false
         options.ipv4Address.takeIf { it.isNotEmpty() }?.let { ipv4 ->
             val cidr = ipv4.toCIDR()
             addAddress(cidr.address, cidr.prefixLength)
@@ -185,6 +195,9 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
             stopSelf(startId)
             return START_NOT_STICKY
         }
+        if (intent == null || intent.action == SERVICE_INTERFACE) {
+            ColdStart.resume()
+        }
         if (intent?.action == "UPDATE_NOTIFICATION_SPEED") {
             val profileName = intent.getStringExtra("profileName") ?: ""
             val speedInfo = intent.getStringExtra("speedInfo") ?: ""
@@ -245,6 +258,7 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
 
     @SuppressLint("ForegroundServiceType")
     override suspend fun startForeground() {
+        if (isStopped || AndroidBackendState.blocksVpn(this)) return
         val isSuspended = GlobalState.isSmartStopped
         val isHighPriority = GlobalState.isNotificationHighPriority
         ensureNotificationChannel(isSuspended, isHighPriority)
@@ -260,29 +274,28 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
 
         lastNotificationText = null
         val builder = createBettboxNotificationBuilder(isSuspended, isHighPriority)
+        if (isStopped || AndroidBackendState.blocksVpn(this)) return
         val notification = builder
             .setContentTitle(title)
             .setContentText(content)
             .setStyle(null)
             .build()
 
-        val isFirstTime = !hasStartedForeground
-        if (isFirstTime) {
-            hasStartedForeground = true
-        }
-
         val pendingProfile = pendingSpeedProfile
         val pendingSpeed = pendingSpeedInfo
-        if (!isSuspended && GlobalState.isSpeedNotificationEnabled && pendingProfile != null && pendingSpeed != null) {
+        // Always promote a fresh service, even when cached speed is hidden with the screen off.
+        if (hasStartedForeground && !isSuspended && GlobalState.isSpeedNotificationEnabled && pendingProfile != null && pendingSpeed != null) {
             updateNotificationSpeed(pendingProfile, pendingSpeed)
             return
         }
 
         this.startForeground(notification, useSpecialType = !isSuspended)
+        hasStartedForeground = true
     }
 
     @SuppressLint("ForegroundServiceType")
     internal suspend fun updateNotificationSpeed(profileName: String, speedInfo: String) {
+        if (isStopped || AndroidBackendState.blocksVpn(this) || !GlobalState.isSpeedNotificationEnabled) return
         pendingSpeedProfile = profileName
         pendingSpeedInfo = speedInfo
 
@@ -302,6 +315,7 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
         lastNotificationText = combinedText
 
         val builder = notificationBuilder()
+        if (isStopped || AndroidBackendState.blocksVpn(this) || !GlobalState.isSpeedNotificationEnabled) return
         val notification = builder
             .setContentTitle(profileName)
             .setContentText(speedInfo)
@@ -325,7 +339,7 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
         super.onTrimMemory(level)
         if (AndroidBackendState.blocksVpn(this)) return
         if (level == 10 || level == 15 || level >= 40) {
-            GlobalState.getCurrentVPNPlugin()?.requestGc()
+            VpnPlugin.requestGc()
             GlobalState.notifyLowMemory()
             Core.purge(all = false)
         }
@@ -339,7 +353,7 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
             runCatching {
                 super.onTransact(code, data, reply, flags).also { success ->
-                    if (!success) GlobalState.getCurrentTilePlugin()?.handleStop()
+                    if (!success) GlobalState.getCurrentTilePlugin()?.handleStop() ?: ColdStart.stop()
                 }
             }.getOrElse { Log.e(TAG, "onTransact failed: ${it.message}"); false }
     }
@@ -364,7 +378,7 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
         }
         ServicePlugin.appWarn(TAG, "VPN revoked by system")
         runCatching {
-            VpnPlugin.handleStop()
+            if (GlobalState.flutterEngine == null) ColdStart.stop() else VpnPlugin.handleStop()
             getSystemService(android.app.NotificationManager::class.java)
                 ?.cancel(GlobalState.NOTIFICATION_ID)
         }.onFailure { Log.e(TAG, "onRevoke error: ${it.message}") }

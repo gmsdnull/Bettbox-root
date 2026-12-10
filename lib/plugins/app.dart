@@ -47,6 +47,10 @@ class App {
     return await methodChannel.invokeMethod<bool>('moveTaskToBack');
   }
 
+  Future<bool?> exitApp() async {
+    return await methodChannel.invokeMethod<bool>('exitApp');
+  }
+
   Future<void> notifyLowMemory() async {
     await methodChannel.invokeMethod<bool>('notifyLowMemory');
   }
@@ -79,6 +83,13 @@ class App {
 
   Future<void> requestPackageListPermission() async {
     await methodChannel.invokeMethod<void>('requestPackageListPermission');
+  }
+
+  Future<bool> requestLocalNetworkPermission() async {
+    final result = await methodChannel.invokeMethod<bool>(
+      'requestLocalNetworkPermission',
+    );
+    return result ?? true;
   }
 
   Future<void> openAppSettings() async {
@@ -152,11 +163,13 @@ class App {
     return result ?? 0;
   }
 
+  bool? ignoringBatteryOptimizations;
+
   Future<bool> isIgnoringBatteryOptimizations() async {
     final result = await methodChannel.invokeMethod<bool>(
       'isIgnoringBatteryOptimizations',
     );
-    return result ?? false;
+    return ignoringBatteryOptimizations = result ?? false;
   }
 
   Future<void> requestIgnoreBatteryOptimizations() async {
@@ -182,6 +195,10 @@ class App {
   Future<bool> isAndroidTV() async {
     final result = await methodChannel.invokeMethod<bool>('isAndroidTV');
     return result ?? false;
+  }
+
+  Future<String?> getAndroidId() async {
+    return await methodChannel.invokeMethod<String>('getAndroidId');
   }
 }
 

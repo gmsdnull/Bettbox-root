@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/enum/enum.dart';
@@ -57,6 +58,88 @@ String nodeToYaml(Map<String, dynamic> proxy) {
   return buffer.toString();
 }
 
+void showOverlayHelp(String kind) => unawaited(
+  globalState.showAdaptiveSheet(child: OverlayHelpDialog(kind: kind)),
+);
+
+class OverlayHelpDialog extends StatelessWidget {
+  final String kind;
+
+  const OverlayHelpDialog({super.key, required this.kind});
+
+  (String, List<String>) _content() => switch (kind) {
+    'tailscale' => (
+      'Tailscale',
+      [
+        appLocalizations.overlayHelpTailscale1,
+        appLocalizations.overlayHelpTailscale2,
+        appLocalizations.overlayHelpTailscale3,
+      ],
+    ),
+    'zerotier' => (
+      'ZeroTier',
+      [
+        appLocalizations.overlayHelpZerotier1,
+        appLocalizations.overlayHelpZerotier2,
+        appLocalizations.overlayHelpZerotier3,
+      ],
+    ),
+    _ => (
+      'EasyTier',
+      [
+        appLocalizations.overlayHelpEasytier1,
+        appLocalizations.overlayHelpEasytier2,
+        appLocalizations.overlayHelpEasytier3,
+      ],
+    ),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, steps) = _content();
+    final scheme = context.colorScheme;
+    final text = context.textTheme;
+    return CommonDialog(
+      title: appLocalizations.overlayHelpTitle(label),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(appLocalizations.confirm),
+        ),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (index, step) in steps.indexed)
+            Padding(
+              padding: EdgeInsets.only(
+                bottom: index == steps.length - 1 ? 0 : 12,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CircleAvatar(
+                    radius: 10,
+                    backgroundColor: scheme.primaryContainer,
+                    child: Text(
+                      '${index + 1}',
+                      style: text.labelSmall?.copyWith(
+                        color: scheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(step, style: text.bodyMedium)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 void showEditNode(BuildContext context, [ProxyNode? node]) {
   final editKey = GlobalKey<EditNodeViewState>();
   final ready = ValueNotifier(node != null);
@@ -66,6 +149,12 @@ void showEditNode(BuildContext context, [ProxyNode? node]) {
       return AdaptiveSheetScaffold(
         type: type,
         actions: [
+          if (node != null)
+            IconButton(
+              icon: const AppIcon(Icons.delete_outline),
+              tooltip: appLocalizations.delete,
+              onPressed: () => editKey.currentState?.handleDelete(),
+            ),
           ValueListenableBuilder(
             valueListenable: ready,
             builder: (_, value, _) => IconButton(
@@ -148,13 +237,22 @@ class AddNodeView extends StatelessWidget {
     await _import(context, utf8.decode(bytes, allowMalformed: true));
   }
 
-  void _handleManual(BuildContext context) {
+  void _handleManual(
+    BuildContext context, {
+    String? title,
+    String content = '',
+    List<Language> languages = const [],
+    bool allowSaveUnmodified = false,
+    VoidCallback? onHelp,
+  }) {
     BaseNavigator.push(
       context,
       EditorPage(
-        title: appLocalizations.addNode,
-        content: '',
-        languages: const [],
+        title: title ?? appLocalizations.addNode,
+        content: content,
+        languages: languages,
+        allowSaveUnmodified: allowSaveUnmodified,
+        onHelp: onHelp,
         onSave: (editorContext, _, content) async {
           final nodes = await _parse(content);
           if (nodes == null) return;
@@ -202,6 +300,57 @@ class AddNodeView extends StatelessWidget {
     );
     if (node == null || !context.mounted) return;
     Navigator.of(context).pop([node]);
+  }
+
+  List<(IconData, String, String, String, String)> get _overlayTemplates {
+    final hostname = 'bettbox-${Platform.operatingSystem}';
+    return [
+      (
+        Icons.hub_outlined,
+        'tailscale',
+        'Tailscale',
+        appLocalizations.tailscaleDesc,
+        'name: Tailscale\n'
+            'type: tailscale\n'
+            '# ${appLocalizations.overlayCommentHostname}\n'
+            'hostname: $hostname\n'
+            '# ${appLocalizations.overlayCommentTailscaleAuthKey}\n'
+            'auth-key: ""\n'
+            '# ${appLocalizations.overlayCommentTailscaleAcceptRoutes}\n'
+            'accept-routes: true\n'
+            'udp: true\n',
+      ),
+      (
+        Icons.lan_outlined,
+        'zerotier',
+        'ZeroTier',
+        appLocalizations.zerotierDesc,
+        'name: ZeroTier\n'
+            'type: zerotier\n'
+            '# ${appLocalizations.overlayCommentZerotierNetwork}\n'
+            'network: ""\n'
+            'udp: true\n',
+      ),
+      (
+        Icons.device_hub,
+        'easytier',
+        'EasyTier',
+        appLocalizations.easytierDesc,
+        'name: EasyTier\n'
+            'type: easytier\n'
+            '# ${appLocalizations.overlayCommentHostname}\n'
+            'hostname: $hostname\n'
+            '# ${appLocalizations.overlayCommentEasytierNetwork}\n'
+            'network-name: ""\n'
+            'network-secret: ""\n'
+            '# ${appLocalizations.overlayCommentEasytierDhcp}\n'
+            'dhcp: true\n'
+            '# ${appLocalizations.overlayCommentEasytierPeers}\n'
+            'peers:\n'
+            '  - tcp://public.easytier.top:11010\n'
+            'udp: true\n',
+      ),
+    ];
   }
 
   Widget _buildDivider(BuildContext context) {
@@ -264,11 +413,34 @@ class AddNodeView extends StatelessWidget {
         const SizedBox(height: 12),
         CommonCard(
           type: CommonCardType.filled,
-          child: ListItem(
-            leading: const AppIcon(Icons.cloud_outlined),
-            title: Text(appLocalizations.registerWarp),
-            subtitle: Text(appLocalizations.registerWarpDesc),
-            onTap: () => _handleWarp(context),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListItem(
+                leading: const AppIcon(Icons.cloud_outlined),
+                title: Text(appLocalizations.registerWarp),
+                subtitle: Text(appLocalizations.registerWarpDesc),
+                onTap: () => _handleWarp(context),
+              ),
+              if (AppIdentity.isStandard)
+                for (final (icon, kind, title, desc, content)
+                    in _overlayTemplates) ...[
+                  divider,
+                  ListItem(
+                    leading: AppIcon(icon),
+                    title: Text(title),
+                    subtitle: Text(desc),
+                    onTap: () => _handleManual(
+                      context,
+                      title: title,
+                      content: content,
+                      languages: const [Language.yaml],
+                      allowSaveUnmodified: true,
+                      onHelp: () => showOverlayHelp(kind),
+                    ),
+                  ),
+                ],
+            ],
           ),
         ),
       ],
@@ -335,6 +507,7 @@ class NodeItem extends ConsumerWidget {
       color: scheme.onSurfaceVariant,
     );
     final detail = switch (front) {
+      _ when !node.isSupported => appLocalizations.overlayUnsupported,
       final front? when missing => appLocalizations.frontMissing(front),
       final front? => '${appLocalizations.frontProxy}: $front',
       _ => null,
@@ -379,7 +552,7 @@ class NodeItem extends ConsumerWidget {
                             detail,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: missing
+                            style: missing || !node.isSupported
                                 ? muted?.copyWith(color: scheme.error)
                                 : muted,
                           ),
@@ -391,12 +564,14 @@ class NodeItem extends ConsumerWidget {
               ),
             ),
             Switch(
-              value: node.enable,
-              onChanged: (value) {
-                ref
-                    .read(nodesProvider.notifier)
-                    .setNode(node.copyWith(enable: value));
-              },
+              value: node.enable && node.isSupported,
+              onChanged: node.isSupported
+                  ? (value) {
+                      ref
+                          .read(nodesProvider.notifier)
+                          .setNode(node.copyWith(enable: value));
+                    }
+                  : null,
             ),
           ],
         ),
@@ -405,11 +580,26 @@ class NodeItem extends ConsumerWidget {
   }
 }
 
-class NodesBody extends ConsumerWidget {
-  const NodesBody({super.key});
+class NodesBody extends ConsumerStatefulWidget {
+  final String query;
+
+  const NodesBody({super.key, this.query = ''});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NodesBody> createState() => _NodesBodyState();
+}
+
+class _NodesBodyState extends ConsumerState<NodesBody> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final nodes = ref.watch(nodesProvider);
     final isMobileView = ref.watch(isMobileViewProvider);
     if (nodes.isEmpty) {
@@ -418,26 +608,46 @@ class NodesBody extends ConsumerWidget {
         icon: Icons.device_hub,
       );
     }
+    final query = widget.query.toLowerCase();
+    final visible = query.isEmpty
+        ? nodes
+        : [
+            for (final node in nodes)
+              if (node.name.toLowerCase().contains(query)) node,
+          ];
+    if (visible.isEmpty) {
+      return NullStatus(label: appLocalizations.noData, icon: Icons.search);
+    }
     return ScrollEdgeRise(
-      builder: (context, rise) => Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView.separated(
-            padding: EdgeInsets.only(
-              left: 16,
-              right: 16,
-              top: 16 + rise,
-              bottom:
-                  88 +
-                  (isMobileView
-                      ? getFloatingBottomBarReserveHeight(context)
-                      : 0),
+      builder: (context, rise) => CommonScrollBar(
+        controller: _controller,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context)
+                  .copyWith(scrollbars: false),
+              child: ListView.separated(
+                controller: _controller,
+                padding: EdgeInsets.only(
+                  left: 16,
+                  right: 16,
+                  top: 16 + rise,
+                  bottom:
+                      88 +
+                      (isMobileView
+                          ? getFloatingBottomBarReserveHeight(context)
+                          : 0),
+                ),
+                itemCount: visible.length,
+                itemBuilder: (_, index) => NodeItem(
+                  key: ValueKey(visible[index].id),
+                  node: visible[index],
+                ),
+                separatorBuilder: (_, _) => const SizedBox(height: 14),
+              ),
             ),
-            itemCount: nodes.length,
-            itemBuilder: (_, index) =>
-                NodeItem(key: ValueKey(nodes[index].id), node: nodes[index]),
-            separatorBuilder: (_, _) => const SizedBox(height: 14),
           ),
         ),
       ),

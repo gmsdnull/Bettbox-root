@@ -60,7 +60,6 @@ var rootPresentationActions = map[Method]rootArgument{
 	Method("getInterfaces"):            rootNoArgument,
 	closeConnectionMethod:              rootLabelArgument,
 	closeGroupConnectionsMethod:        rootLabelArgument,
-	getDialerDependentsMethod:          rootLabelArgument,
 	checkDialerUDPMethod:               rootLabelArgument,
 	getExternalProviderMethod:          rootLabelArgument,
 	updateExternalProviderMethod:       rootLabelArgument,

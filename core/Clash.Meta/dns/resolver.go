@@ -48,9 +48,9 @@ type Resolver struct {
 	cache                 dnsCache
 	policy                []dnsPolicy
 	defaultResolver       *Resolver
-	// All constructed transports, including policy-only clients. Immutable
-	// after NewResolver returns and shared by its normal/proxy/direct views.
-	clients []dnsClient
+	// All constructed transports, including policy-only clients, shared by the
+	// normal/proxy/direct views so every recovery path resets their pools.
+	transports []dnsClient
 }
 
 func (r *Resolver) LookupIPPrimaryIPv4(ctx context.Context, host string) (ips []netip.Addr, err error) {
@@ -408,16 +408,16 @@ func (r *Resolver) ClearCache() {
 
 func (r *Resolver) ResetConnection() {
 	if r != nil {
-		clients := r.clients
-		if clients == nil {
-			clients = append(append([]dnsClient{}, r.main...), r.fallback...)
-		}
-		for _, client := range clients {
-			client.ResetConnection()
-		}
+		// Forget lookups on the previous network before resetting transports,
+		// which may block waiting for an outstanding DoH request.
+		r.group.Reset()
+		r.resetClients()
 		if dr := r.defaultResolver; dr != nil {
 			dr.ResetConnection()
 		}
+		// Forget them again after: a lookup that started while the clients were being reset may be using
+		// a connection from before the change, and requests made after ResetConnection must not join it.
+		r.group.Reset()
 	}
 }
 
@@ -545,6 +545,7 @@ func NewResolver(config Config) (rs Resolvers) {
 		NameServer
 		dnsClient
 	}
+	var transports []dnsClient
 	cacheTransform := func(nameserver []NameServer) (result []dnsClient) {
 	LOOP:
 		for _, ns := range nameserver {
@@ -566,6 +567,7 @@ func NewResolver(config Config) (rs Resolvers) {
 					continue
 				}
 				dc = built[0]
+				transports = append(transports, dc)
 			}
 			nameServerCache = append(nameServerCache, struct {
 				NameServer
@@ -643,15 +645,9 @@ func NewResolver(config Config) (rs Resolvers) {
 		r.fallbackDomainFilters = config.FallbackDomainFilter
 		r.fallbackLazyQuery = config.FallbackLazyQuery
 	}
-	// Policy transports may never occur in main or fallback. Keep the complete
-	// deduplicated construction list so recovery cannot retain their old pools.
-	var clients []dnsClient
-	for _, cached := range nameServerCache {
-		clients = append(clients, cached.dnsClient)
-	}
 	for _, current := range []*Resolver{rs.Resolver, rs.ProxyResolver, rs.DirectResolver} {
 		if current != nil {
-			current.clients = clients
+			current.transports = transports
 			current.defaultResolver = defaultResolver
 		}
 	}

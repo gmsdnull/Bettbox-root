@@ -99,7 +99,7 @@ String localPingReport(LocalPingState state, List<LocalPingReply> replies) {
   return lines.join('\n');
 }
 
-class LocalPingPage extends ConsumerStatefulWidget {
+class LocalPingPage extends ConsumerStatefulWidget with WallpaperToolsTarget {
   const LocalPingPage({super.key});
 
   @override
@@ -109,7 +109,7 @@ class LocalPingPage extends ConsumerStatefulWidget {
 class _LocalPingPageState extends ConsumerState<LocalPingPage>
     with AppMessageListener, ToolHistoryMixin<LocalPingPage> {
   @override
-  String get historyKey => 'localPing';
+  ToolHistoryKey get historyKey => ToolHistoryKey.localPing;
 
   final _target = TextEditingController();
   LocalPingState? _state;
@@ -320,7 +320,7 @@ class _LocalPingPageState extends ConsumerState<LocalPingPage>
                 _updateOptions((options) => options.copyWith(protocol: value)),
           ),
           const SizedBox(height: 12),
-          _TargetField(
+          LocalPingTargetField(
             controller: _target,
             enabled: !_running,
             port: options.protocol == LocalPingProtocol.icmp
@@ -372,18 +372,19 @@ class _LocalPingPageState extends ConsumerState<LocalPingPage>
   }
 }
 
-class _TargetField extends StatelessWidget {
+class LocalPingTargetField extends StatelessWidget {
   final TextEditingController controller;
   final bool enabled;
   final int? port;
-  final VoidCallback onEditPort;
+  final VoidCallback? onEditPort;
   final VoidCallback onSubmitted;
 
-  const _TargetField({
+  const LocalPingTargetField({
+    super.key,
     required this.controller,
     required this.enabled,
     required this.port,
-    required this.onEditPort,
+    this.onEditPort,
     required this.onSubmitted,
   });
 
@@ -402,13 +403,14 @@ class _TargetField extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: ToolTvField(
-              controller: controller,
-              child: TextField(
+            child: TvTextField(
+              builder: (tv) => TextField(
+                focusNode: tv.focusNode,
+                readOnly: tv.readOnly,
+                showCursor: tv.showCursor,
                 controller: controller,
                 enabled: enabled,
                 autocorrect: false,
-                enableSuggestions: false,
                 keyboardType: TextInputType.url,
                 textInputAction: TextInputAction.go,
                 onSubmitted: (_) => onSubmitted(),
@@ -1032,7 +1034,7 @@ Widget buildLocalPingPreviewForTesting({
         onSelected: (_) {},
       ),
       const SizedBox(height: 12),
-      _TargetField(
+      LocalPingTargetField(
         controller: controller,
         enabled: true,
         port: options.protocol == LocalPingProtocol.icmp ? null : options.port,
