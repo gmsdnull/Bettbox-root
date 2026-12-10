@@ -16,7 +16,7 @@
 | 回退分支 | `backup/pre-upstream-v1.20.4-a8f0339d` |
 | 远端操作 | 仅获取上游，未推送本地提交 |
 
-`git merge-base --is-ancestor v1.20.4 HEAD` 返回 0。合并后追加的提交只包含测试补强与本报告，不改变 APK 的产品源码；构建对应关系以 build.json 的 sourceCommit 为准。
+`git merge-base --is-ancestor v1.20.4 HEAD` 返回 0。合并提交 2207e159 保留产品合并历史；后续 05b97f5e 提交了测试/报告补强，follow-up 构建使用该提交及工作树测试修复，详见 follow-up build.json。
 
 ## 关键适配与保留功能
 
@@ -76,7 +76,7 @@ Root 全套与 vet 使用同样 tags 并增加 `bettboxd`。Root 全套有两项
 
 Mihomo 最终复测目标为 dns、adapter、adapter/provider、component/proxydialer、config、listener/tproxy、component/sniffer、transport/xhttp、transport/hysteria/core；此前并发负载下出现过一次 DoQ 超时，独立复测及最终整组复测均通过。
 
-**不宣称全量 Flutter 测试全部通过。** 首次额外全量运行结果为 402 通过、2 跳过、18 失败。部分 Root UI、快照与 Windows 测试夹具问题已修正并通过上述分组复测，但最终没有再完成一次全量复跑。Windows 的 code_forge 原生 DLL 缺失、平台图标/像素测试等仍构成全量验证限制；首次失败日志也予以保留：[全量诊断日志](C:/Users/Administrator/Desktop/study/Bettbox/dist/upstream-v1.20.4/test-logs/flutter-tests.log)。
+首次额外全量运行发现 Windows 原生 code_forge DLL 缺失、异步图标测试等待不足、受限高度 chip 绘制差异和并发负载下 SVG 测试等待不足。已通过 SHA-256 校验的临时 MinGW 工具链构建 `code_forge.dll`，修复测试等待与 chip 自然高度布局，并保留原有颜色/像素断言；最终完整 Flutter 复跑为 **696 项通过、2 项跳过、0 项失败**，详见 follow-up 日志。
 
 ## MuMu 设备验证
 
@@ -117,5 +117,38 @@ Root → VPN 切换后，Root 的 coreReady、networkReady、desiredRunning 均�
 1. MuMu x86_64 已实际安装运行；arm64-v8a 仅完成构建与校验，未在 ARM 真机运行。
 2. 模块/Root 后端代码与 shell 回归通过，但没有在真实 Magisk 环境安装模块。
 3. 未穷举开机、快捷方式、小部件、通知等所有冷启动入口的设备端触发场景。
-4. 完整 Flutter 测试尚未达到最终全绿，以上相关回归通过不等同于完整套件通过。
+4. 完整 Flutter 测试已在 follow-up 阶段最终全绿：696 项通过、2 项跳过、0 项失败；2 项跳过为测试框架/平台既有条件，不将首次失败结果冒充最终结果。
 5. 当前交付是便于覆盖原调试安装和验证的 debug APK；正式对外发布仍需采用项目的正式签名流程。
+
+## Follow-up 完整回归与新产物
+
+在上一版报告之后继续完成了以下修复和验证：
+
+- Windows 原生编辑器库已构建：`plugins/code_forge/rust/target/release/code_forge.dll`。构建依赖的临时 MinGW 压缩包经过官方 SHA-256 校验，仅用于本机测试，不写入项目。
+- `ConnectionProcessIcon` 测试改为有界异步轮询，验证真实 `AppIcon` fallback；`CommonChip` 在父级固定高度和 1.3 倍文字缩放下保留与 `ActionChip` 一致的自然内容高度；`CommonTargetIcon` 的 SVG/PNG 测试扩大并发负载下的有界等待，原颜色和像素断言未放宽。
+- 最终 `flutter analyze --no-pub`：`No issues found!`。
+- 最终 `flutter test --no-pub --concurrency=2 --reporter=expanded`：**696 passed、2 skipped、0 failed**，最终日志见 [完整 Flutter 日志](C:/Users/Administrator/Desktop/study/Bettbox/dist/upstream-v1.20.4-followup/test-logs/flutter-full-final.log)。
+- follow-up APK 使用 `python scripts/build_android_root.py --apk --out dist/upstream-v1.20.4-followup` 构建返回 0；build.json 的 sourceCommit 为 `05b97f5ebb9606c009546baf6f9a65ec3b1d13e5`，workingTreeSha256 记录本次测试修复。
+- [Follow-up APK](C:/Users/Administrator/Desktop/study/Bettbox/dist/upstream-v1.20.4-followup/Bettbox-Android-1.20.4-root.1-app-root-debug.apk)
+- [Follow-up Root payload](C:/Users/Administrator/Desktop/study/Bettbox/dist/upstream-v1.20.4-followup/bettbox-root-payload-1.20.4-root.1.zip)
+- [Follow-up 构建清单](C:/Users/Administrator/Desktop/study/Bettbox/dist/upstream-v1.20.4-followup/build.json)
+- [Follow-up 验证摘要](C:/Users/Administrator/Desktop/study/Bettbox/dist/upstream-v1.20.4-followup/verification.json)
+
+```text
+Follow-up APK SHA-256
+87770d701ab685f8fa34269d4b0e276a044ee31226d6044b9b6d8de3df3d51f6
+
+Follow-up x86_64 daemon SHA-256
+823bc40ef3cc2181af8ed19763cc43506a8b77ce143a273d161ac9252b53267b
+
+Follow-up arm64-v8a daemon SHA-256
+7f889204ec00450a67fa6e86e83a84694d90c399fa4680f6e2072b0970e24e43
+
+Follow-up Root payload SHA-256
+58a1269f9b935650840b0842bd5fe0b62ed4d75353b45e67bd0b20b18e02dae5
+```
+
+- Follow-up APK 已用 `adb install -r -t` 覆盖安装到 MuMu `127.0.0.1:16384`。安装后 App 为 `1.20.4`，Root daemon 仍为 `1.20.4-root.1`，`controlAlive/coreReady/networkReady/desiredRunning` 均为 true，网络模式仍为 TPROXY，原 `Root-Parity-Check`、revision 33、节点选择和运行时间保持不变。
+- Follow-up 阶段没有重新切换 VPN、没有改动订阅、没有操作实体手机，也没有推送远端。
+
+Follow-up 阶段仍未覆盖：arm64 实机运行、真实 Magisk 模块安装，以及全部开机/快捷方式/小部件/通知冷启动组合。交付仍是 debug APK，正式发布需要正式签名流程。

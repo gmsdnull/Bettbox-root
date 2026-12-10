@@ -55,7 +55,9 @@ void main() {
   tearDownAll(() => server.close(force: true));
 
   Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 40; i++) {
+    // Full-suite runs share the Windows test process with native/editor tests;
+    // allow the asynchronous SVG decode to finish under that load.
+    for (var i = 0; i < 100; i++) {
       await tester.runAsync(
         () => Future.delayed(const Duration(milliseconds: 30)),
       );

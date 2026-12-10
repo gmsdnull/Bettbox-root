@@ -1,6 +1,7 @@
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 
 import 'text.dart';
@@ -239,11 +240,19 @@ class _ActionChipState extends State<_ActionChip> {
                           horizontal: 8,
                           vertical: 8 + density,
                         ).add(shape.dimensions),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minHeight: _minContentHeight,
+                        // Like RawChip, retain the natural content height
+                        // when the parent constrains the outer chip height.
+                        child: OverflowBox(
+                          alignment: Alignment.topLeft,
+                          fit: OverflowBoxFit.deferToChild,
+                          minHeight: 0,
+                          maxHeight: double.infinity,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minHeight: _minContentHeight,
+                            ),
+                            child: content,
                           ),
-                          child: content,
                         ),
                       ),
                     ),

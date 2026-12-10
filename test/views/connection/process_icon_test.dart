@@ -70,9 +70,28 @@ void main() {
       ),
     );
     await tester.pump();
+    final fallback = find.byWidgetPredicate(
+      (widget) =>
+          widget is AppIcon && widget.icon == Icons.settings_suggest_outlined,
+    );
+    // Native icon lookup runs in an isolate. Give it real time to finish,
+    // then flush the test-zone microtasks that deliver FutureBuilder updates.
+    for (
+      var attempt = 0;
+      attempt < 100 && fallback.evaluate().isEmpty;
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(fallback, findsOneWidget);
+    expect(
+      find.descendant(of: fallback, matching: find.byType(Icon)),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
-    await tester.pump();
-
-    expect(find.byIcon(Icons.settings_suggest_outlined), findsOneWidget);
   }, skip: !system.isDesktop);
 }

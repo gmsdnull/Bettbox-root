@@ -195,6 +195,40 @@ void main() {
     }
   }
 
+  testWidgets('受限高度保留与 ActionChip 一致的自然文字高度', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(1.3)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(height: 36, child: _reference('scaled')),
+              SizedBox(height: 36, child: _candidate('scaled')),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final reference = find.descendant(
+      of: find.byType(ActionChip),
+      matching: find.byType(EmojiText),
+    );
+    final candidate = find.descendant(
+      of: find.byType(CommonChip),
+      matching: find.byType(EmojiText),
+    );
+    expect(tester.getSize(candidate), tester.getSize(reference));
+    expect(tester.getTopLeft(candidate).dy, tester.getTopLeft(reference).dy);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('点击、聚焦与按键触发', (tester) async {
     var taps = 0;
     await tester.pumpWidget(
