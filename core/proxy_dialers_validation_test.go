@@ -27,7 +27,7 @@ func TestProxyDialersValidateExternalProviderBeforeSave(t *testing.T) {
 			{"missing-front", "", "missing", "not found"},
 		} {
 			t.Run(vehicle+"/"+tc.name, func(t *testing.T) {
-				dir := t.TempDir()
+				dir := rootTestTempDir(t)
 				previous := C.Path.HomeDir()
 				C.SetHomeDir(dir)
 				defer C.SetHomeDir(previous)

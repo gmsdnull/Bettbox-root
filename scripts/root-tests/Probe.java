@@ -46,6 +46,8 @@ public final class Probe extends Instrumentation {
                     case "dns6Tcp": dns(true, "2001:db8::53"); break;
                     case "dnsPrivateUdp": dns(false, "192.168.0.1"); break;
                     case "dnsPrivateTcp": dns(true, "192.168.0.1"); break;
+                    case "vpnDnsUdp": dns(false, "198.51.100.2"); break;
+                    case "vpnDnsTcp": dns(true, "198.51.100.2"); break;
                     case "dnsUdpAny": dns(false, "203.0.113.53", false); break;
                     case "dnsTcpAny": dns(true, "203.0.113.53", false); break;
                     case "dns6UdpAny": dns(false, "2001:db8::53", false); break;

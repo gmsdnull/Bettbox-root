@@ -11,7 +11,7 @@ import (
 
 func TestPreloadBundledRuleSets(t *testing.T) {
 	previousHome := constant.Path.HomeDir()
-	home := t.TempDir()
+	home := rootTestTempDir(t)
 	constant.SetHomeDir(home)
 	defer constant.SetHomeDir(previousHome)
 
@@ -30,7 +30,7 @@ func TestPreloadBundledRuleSets(t *testing.T) {
 	if err := os.WriteFile(existing, []byte("downloaded"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	outside := filepath.Join(t.TempDir(), "outside")
+	outside := filepath.Join(rootTestTempDir(t), "outside")
 
 	rawCfg := parsePatchProfile(t, "mixed-port: 7890\n")
 	rawCfg.RuleProvider = map[string]map[string]any{
