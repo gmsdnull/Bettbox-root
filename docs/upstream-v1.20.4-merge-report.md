@@ -4,6 +4,8 @@
 
 已将当前 Root 分支从 **1.19.10** 合并到本次获取的上游最新稳定版 **v1.20.4**，保留 App Root、模块/Root 后端、普通 VPN、前置代理和网络/DNS 恢复相关定制。已构建双 ABI 调试 APK，并在 MuMu 完成覆盖升级及 Root/VPN 网络验证。
 
+**最终交付更新**：继续验证后，完整 Flutter 套件已达到 696 通过、2 个 macOS 专用测试跳过、0 失败；最终 APK 为 [final APK](C:/Users/Administrator/Desktop/study/Bettbox/dist/upstream-v1.20.4-final/Bettbox-Android-1.20.4-root.1-app-root-debug.apk)，源码提交 `f495137f`。原始产物和 follow-up 产物保留用于追溯，最终交付以文末 final 构建为准。
+
 | 项目 | 结果 |
 | --- | --- |
 | 工作分支 | `feat/app-root` |
@@ -16,7 +18,7 @@
 | 回退分支 | `backup/pre-upstream-v1.20.4-a8f0339d` |
 | 远端操作 | 仅获取上游，未推送本地提交 |
 
-`git merge-base --is-ancestor v1.20.4 HEAD` 返回 0。合并提交 2207e159 保留产品合并历史；后续 05b97f5e 提交了测试/报告补强，follow-up 构建使用该提交及工作树测试修复，详见 follow-up build.json。
+`git merge-base --is-ancestor v1.20.4 HEAD` 返回 0。合并提交 2207e159 保留产品合并历史；05b97f5e 提交测试/报告补强；f495137f 修复 chip 在受限高度下的内容布局并完成 Windows 全量回归。最终 APK 基于干净的 f495137f 提交构建，后续文档提交不改变产品源码。
 
 ## 关键适配与保留功能
 
@@ -117,7 +119,7 @@ Root → VPN 切换后，Root 的 coreReady、networkReady、desiredRunning 均�
 1. MuMu x86_64 已实际安装运行；arm64-v8a 仅完成构建与校验，未在 ARM 真机运行。
 2. 模块/Root 后端代码与 shell 回归通过，但没有在真实 Magisk 环境安装模块。
 3. 未穷举开机、快捷方式、小部件、通知等所有冷启动入口的设备端触发场景。
-4. 完整 Flutter 测试已在 follow-up 阶段最终全绿：696 项通过、2 项跳过、0 项失败；2 项跳过为测试框架/平台既有条件，不将首次失败结果冒充最终结果。
+4. 完整 Flutter 测试已在 follow-up 阶段最终通过：696 项通过、2 项跳过、0 项失败。跳过项均来自 `test/common/process_icon_test.dart`，为仅在 macOS 上执行的 app bundle/WebKit 图标映射测试。
 5. 当前交付是便于覆盖原调试安装和验证的 debug APK；正式对外发布仍需采用项目的正式签名流程。
 
 ## Follow-up 完整回归与新产物
@@ -152,3 +154,19 @@ Follow-up Root payload SHA-256
 - Follow-up 阶段没有重新切换 VPN、没有改动订阅、没有操作实体手机，也没有推送远端。
 
 Follow-up 阶段仍未覆盖：arm64 实机运行、真实 Magisk 模块安装，以及全部开机/快捷方式/小部件/通知冷启动组合。交付仍是 debug APK，正式发布需要正式签名流程。
+
+## 最终干净提交构建（交付以此为准）
+
+- 最终源码提交：`f495137fbe98d0a24f3b1323d2fcf68f39cd852c`。`workingTreeSha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`，构建时无未提交源码修改。
+- [最终双 ABI debug APK](C:/Users/Administrator/Desktop/study/Bettbox/dist/upstream-v1.20.4-final/Bettbox-Android-1.20.4-root.1-app-root-debug.apk)
+- [最终构建清单与完整哈希](C:/Users/Administrator/Desktop/study/Bettbox/dist/upstream-v1.20.4-final/build.json)
+- [最终验证摘要](C:/Users/Administrator/Desktop/study/Bettbox/dist/upstream-v1.20.4-final/verification.json)
+- [完整 Flutter 测试日志](C:/Users/Administrator/Desktop/study/Bettbox/dist/upstream-v1.20.4-final/test-logs/flutter-full-final.log)
+- [最终静态分析日志](C:/Users/Administrator/Desktop/study/Bettbox/dist/upstream-v1.20.4-final/test-logs/flutter-analyze-final-followup.log)
+- [最终 APK 构建日志](C:/Users/Administrator/Desktop/study/Bettbox/dist/upstream-v1.20.4-final/test-logs/android-build-final.log)
+
+最终 APK SHA-256：`c44d139fea17662270b23735c84e907c44f51b07a1105c61e491af61555de239`。所有 4 个构建输出哈希均与 build.json 匹配。
+
+最终 APK 已覆盖安装到同一 MuMu 实例并重启界面；读取设备已安装 base.apk 的 SHA-256，与上述文件完全一致。最终 22 项核对全部通过：原订阅、节点选择、revision、instanceId、启动时间均保持，Root 接管健康，VPN 未并行连接，显示设置仍为 240 DPI / free rotation，测试 probe 未安装。
+
+**设备后台与 APK 的提交区别**：MuMu 仍运行前一阶段完成 37 项网络矩阵验证的 daemon（`1.20.4-root.1`，提交 `2207e159`）。本轮未修改 Root 产品源码，未重新部署 final 内置 daemon，也未重跑 37 项网络矩阵；本轮实际增加的是完整 Flutter 回归、最终 APK 安装/启动、安装包哈希及现有 Root 会话保持验证。不得将其描述为 final daemon 已部署或网络矩阵已重新执行。
