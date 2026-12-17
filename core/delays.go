@@ -58,7 +58,14 @@ type delayBatch struct {
 }
 
 func startDelayBatch(targets []delayTarget) (context.Context, *delayBatch) {
-	ctx, cancel := context.WithCancel(context.Background())
+	return startDelayBatchContext(context.Background(), targets)
+}
+
+func startDelayBatchContext(parent context.Context, targets []delayTarget) (context.Context, *delayBatch) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	batch := &delayBatch{keys: make([]delayKey, len(targets)), cancel: cancel}
 	for i, target := range targets {
 		batch.keys[i] = delayKey{url: target.Url, name: target.Name}
@@ -338,6 +345,14 @@ func testDelays(ctx context.Context, params testDelaysParams) []Delay {
 }
 
 func handleAsyncTestDelays(paramsString string, fn func(string)) {
+	handleAsyncTestDelaysContext(context.Background(), paramsString, fn)
+}
+
+func handleAsyncTestDelaysContext(parent context.Context, paramsString string, fn func(string)) {
+	if parent != nil && parent.Err() != nil {
+		fn("[]")
+		return
+	}
 	var params testDelaysParams
 	if err := json.Unmarshal([]byte(paramsString), &params); err != nil {
 		fn("[]")
@@ -346,7 +361,7 @@ func handleAsyncTestDelays(paramsString string, fn func(string)) {
 	for i := range params.Targets {
 		params.Targets[i].Url = delayTestURL(params.Targets[i].Url)
 	}
-	ctx, batch := startDelayBatch(params.Targets)
+	ctx, batch := startDelayBatchContext(parent, params.Targets)
 	go func() {
 		delayPushLock.Lock()
 		forcedDelayPush++

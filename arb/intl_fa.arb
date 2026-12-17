@@ -1531,5 +1531,10 @@
   "actionStyle": "سبک دکمه‌ها",
   "actionStyleCircle": "دایره‌ای",
   "actionStyleGroup": "گروهی",
-  "actionStyleCapsule": "کپسولی"
+  "actionStyleCapsule": "کپسولی",
+  "rootStatusTproxy": "Root · پراکسی شفاف",
+  "rootStatusTun": "Root TUN",
+  "rootStatusExplicit": "Root · پراکسی دستی",
+  "rootStatusDisconnected": "Root · متصل نیست",
+  "rootStatusInactive": "Root · ترافیک رهگیری نمی‌شود"
 }

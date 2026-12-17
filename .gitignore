@@ -5,6 +5,8 @@
 !/SIGNING-POLICY.md
 !/docs/Bettbox-Magisk-实施方案.md
 !/docs/App-Root-管理.md
+!/docs/问题修复记录-20261214.md
+!/docs/代理隐私与分流规则优化-20261216.md
 !.github/release_template.md
 !.github/release_template_pre.md
 *.class

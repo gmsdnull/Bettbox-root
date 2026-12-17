@@ -196,8 +196,11 @@ var (
 	speedTestWatched atomic.Pointer[speedTester]
 )
 
-func beginSpeedTest() (context.Context, func()) {
-	ctx, cancel := context.WithCancel(context.Background())
+func beginSpeedTest(parent context.Context) (context.Context, func()) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	speedTestLock.Lock()
 	if speedTestCancel != nil {
 		speedTestCancel()
@@ -217,9 +220,13 @@ func beginSpeedTest() (context.Context, func()) {
 }
 
 func HandleStartSpeedTest(paramsString string) string {
+	return HandleStartSpeedTestContext(context.Background(), paramsString)
+}
+
+func HandleStartSpeedTestContext(parent context.Context, paramsString string) string {
 	params := SpeedTestParams{}
 	_ = json.Unmarshal([]byte(paramsString), &params)
-	ctx, finish := beginSpeedTest()
+	ctx, finish := beginSpeedTest(parent)
 	defer func() {
 		finish()
 		releaseToolMemory()
@@ -236,10 +243,14 @@ func HandleStartSpeedTest(paramsString string) string {
 }
 
 func HandleProbeSpeedTest(paramsString string) string {
+	return HandleProbeSpeedTestContext(context.Background(), paramsString)
+}
+
+func HandleProbeSpeedTestContext(parent context.Context, paramsString string) string {
 	params := SpeedTestParams{}
 	_ = json.Unmarshal([]byte(paramsString), &params)
 	direct := !coreRunning()
-	ctx, finish := beginSpeedTest()
+	ctx, finish := beginSpeedTest(parent)
 	defer finish()
 	tester := newSpeedTester(params, direct)
 	tester.probeOnly(ctx)
@@ -862,9 +873,16 @@ type speedtestNetServersParams struct {
 }
 
 func HandleSpeedTestServers(paramsString string) string {
+	return HandleSpeedTestServersContext(context.Background(), paramsString)
+}
+
+func HandleSpeedTestServersContext(parent context.Context, paramsString string) string {
 	params := speedtestNetServersParams{}
 	_ = json.Unmarshal([]byte(paramsString), &params)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()
 	tester := newSpeedTester(SpeedTestParams{Provider: "speedtest", Proxy: params.Proxy}, !coreRunning())
 	defer tester.release()

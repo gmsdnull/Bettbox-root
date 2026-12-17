@@ -51,6 +51,13 @@ func testNode(ctx context.Context, mapping map[string]any, dialer string) (int, 
 }
 
 func HandleTestNode(data string) string {
+	return HandleTestNodeContext(context.Background(), data)
+}
+
+func HandleTestNodeContext(parent context.Context, data string) string {
+	if parent == nil {
+		parent = context.Background()
+	}
 	result := nodeTestResult{}
 	var params nodeTestParams
 	if err := json.Unmarshal([]byte(data), &params); err != nil {
@@ -58,7 +65,7 @@ func HandleTestNode(data string) string {
 	} else if params.Proxy == nil {
 		result.Error = "missing proxy"
 	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), nodeTestTimeout)
+		ctx, cancel := context.WithTimeout(parent, nodeTestTimeout)
 		defer cancel()
 		delay, err := testNode(ctx, params.Proxy, params.Dialer)
 		result.Delay = delay

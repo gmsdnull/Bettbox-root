@@ -1535,5 +1535,10 @@
   "actionStyle": "Стиль кнопок",
   "actionStyleCircle": "Круги",
   "actionStyleGroup": "Группа",
-  "actionStyleCapsule": "Капсула"
+  "actionStyleCapsule": "Капсула",
+  "rootStatusTproxy": "Root · прозрачный прокси",
+  "rootStatusTun": "Root TUN",
+  "rootStatusExplicit": "Root · ручной прокси",
+  "rootStatusDisconnected": "Root · не подключён",
+  "rootStatusInactive": "Root · трафик не перехватывается"
 }

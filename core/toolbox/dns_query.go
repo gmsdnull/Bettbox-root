@@ -246,6 +246,13 @@ func runDnsQuery(ctx context.Context, params DnsQueryParams, running bool, cfg *
 }
 
 func HandleDnsQuery(paramsString string) string {
+	return HandleDnsQueryContext(context.Background(), paramsString)
+}
+
+func HandleDnsQueryContext(ctx context.Context, paramsString string) string {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	params := DnsQueryParams{}
 	_ = json.Unmarshal([]byte(paramsString), &params)
 	running, current, _ := coreState()
@@ -253,7 +260,7 @@ func HandleDnsQuery(paramsString string) string {
 	if current != nil {
 		cfg = current.DNS
 	}
-	result := runDnsQuery(context.Background(), params, running, cfg)
+	result := runDnsQuery(ctx, params, running, cfg)
 	data, _ := json.Marshal(result)
 	return string(data)
 }

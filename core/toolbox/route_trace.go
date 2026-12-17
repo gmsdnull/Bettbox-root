@@ -268,6 +268,13 @@ func runRouteTrace(ctx context.Context, params RouteTraceParams) RouteTraceResul
 }
 
 func HandleRouteTrace(paramsString string) string {
+	return HandleRouteTraceContext(context.Background(), paramsString)
+}
+
+func HandleRouteTraceContext(parent context.Context, paramsString string) string {
+	if parent == nil {
+		parent = context.Background()
+	}
 	params := RouteTraceParams{}
 	_ = json.Unmarshal([]byte(paramsString), &params)
 	running := coreRunning()
@@ -275,7 +282,7 @@ func HandleRouteTrace(paramsString string) string {
 	if !running {
 		result = RouteTraceResult{Target: params.Target, Error: routeTraceErrorStopped, Steps: []RouteTraceStep{}, Chains: []RouteTraceChain{}}
 	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 		result = runRouteTrace(ctx, params)
 		cancel()
 	}

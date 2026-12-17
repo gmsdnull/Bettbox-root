@@ -169,7 +169,10 @@ def main():
         if not sdk:
             parser.error('APK build requires ANDROID_HOME or ANDROID_SDK_ROOT')
         for abi in ABIS:
-            so = ROOT / 'android' / 'core' / 'src' / 'main' / 'jniLibs' / abi / 'libmeta.so'
+            # android/core's copyNativeLibs task replaces jniLibs from this
+            # directory during preBuild. Generate libmeta there so Gradle
+            # cannot delete the freshly built libraries before packaging.
+            so = ROOT / 'libclash' / 'android' / abi / 'libmeta.so'
             so.parent.mkdir(parents=True, exist_ok=True)
             command('go', 'build', '-mod=readonly', '-trimpath', '-buildvcs=false', '-tags', CORE_TAGS,
                     '-buildmode=c-shared', '-ldflags', f'-s -w -X github.com/metacubex/mihomo/constant.Version={version} '

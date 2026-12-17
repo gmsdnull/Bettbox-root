@@ -1202,6 +1202,24 @@ func hostWithDefaultPort(host string, defPort string) (string, error) {
 	return net.JoinHostPort(hostname, port), nil
 }
 
+// NameServerFragment splits the literal delimiters before decoding the fields.
+// A percent-encoded '&' or '=' in a group name is data, not a DNS option.
+func NameServerFragment(u *url.URL) (string, map[string]string) {
+	var proxy string
+	params := map[string]string{}
+	for _, field := range strings.Split(u.EscapedFragment(), "&") {
+		key, value, option := strings.Cut(field, "=")
+		// EscapedFragment returns valid escapes. PathUnescape keeps literal '+'.
+		key, _ = url.PathUnescape(key)
+		if option {
+			params[key], _ = url.PathUnescape(value)
+		} else {
+			proxy = key
+		}
+	}
+	return proxy, params
+}
+
 func parseNameServer(servers []string, respectRules bool, preferH3 bool) ([]dns.NameServer, error) {
 	var nameservers []dns.NameServer
 
@@ -1212,17 +1230,7 @@ func parseNameServer(servers []string, respectRules bool, preferH3 bool) ([]dns.
 			return nil, fmt.Errorf("DNS NameServer[%d] format error: %s", idx, err.Error())
 		}
 
-		var proxyName string
-		params := map[string]string{}
-		for _, s := range strings.Split(u.Fragment, "&") {
-			arr := strings.SplitN(s, "=", 2)
-			switch len(arr) {
-			case 1:
-				proxyName = arr[0]
-			case 2:
-				params[arr[0]] = arr[1]
-			}
-		}
+		proxyName, params := NameServerFragment(u)
 
 		var addr, dnsNetType string
 		switch u.Scheme {

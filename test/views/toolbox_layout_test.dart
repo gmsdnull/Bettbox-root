@@ -1,4 +1,5 @@
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/controller.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/l10n/l10n.dart';
 import 'package:bett_box/models/models.dart';
@@ -43,8 +44,9 @@ Future<void> _pump(
       ],
       child: MaterialApp(
         localizationsDelegates: const [AppLocalizations.delegate],
-        home: Builder(
-          builder: (context) {
+        home: Consumer(
+          builder: (context, ref, _) {
+            globalState.appController = AppController(context, ref);
             globalState.measure = Measure.of(context, 1);
             return const ToolboxView();
           },
@@ -54,6 +56,17 @@ Future<void> _pump(
   );
   await tester.pumpAndSettle();
 }
+
+Finder _resizeTarget(Finder tileTitle) => find.ancestor(
+  of: tileTitle,
+  matching: find.byWidgetPredicate(
+    (widget) =>
+        widget is GestureDetector &&
+        widget.onTap != null &&
+        widget.behavior == HitTestBehavior.opaque &&
+        widget.child is AbsorbPointer,
+  ),
+);
 
 void main() {
   testWidgets('默认布局：测速横跨两列，路由追踪占两行，其余为小卡', (tester) async {
@@ -117,10 +130,13 @@ void main() {
         : appLocalizations.toolboxEditTip;
     await tester.tap(find.byIcon(Icons.dashboard_customize_outlined));
     await tester.pump(const Duration(milliseconds: 500));
-    tester.takeException();
+    expect(tester.takeException(), isNull);
     expect(find.text(tip), findsOneWidget);
 
-    await tester.tap(find.text(appLocalizations.dnsQuery));
+    final dnsResizeTarget = _resizeTarget(find.text(appLocalizations.dnsQuery));
+    expect(dnsResizeTarget, findsOneWidget);
+    await tester.ensureVisible(dnsResizeTarget);
+    await tester.tap(dnsResizeTarget);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 100));
@@ -128,7 +144,8 @@ void main() {
       globalState.config.appSetting.toolboxTiles,
       contains('dnsQuery:wide'),
     );
-    await tester.tap(find.text(appLocalizations.dnsQuery));
+    await tester.ensureVisible(dnsResizeTarget);
+    await tester.tap(dnsResizeTarget);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 100));
@@ -138,8 +155,8 @@ void main() {
     );
 
     await tester.tap(find.byIcon(Icons.check_rounded));
-    await tester.pumpAndSettle();
-    tester.takeException();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
     expect(find.text(tip), findsNothing);
   });
 
@@ -147,8 +164,9 @@ void main() {
     await _pump(tester, ['dnsQuery:small', 'ipLookup:small'], root: true);
     expect(orderedToolboxEntries(const []).length, 12);
     await tester.tap(find.byIcon(Icons.dashboard_customize_outlined));
+    // Edit mode keeps the card shake animation running.
     await tester.pump(const Duration(milliseconds: 500));
-    tester.takeException();
+    expect(tester.takeException(), isNull);
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);
 
     final dns = find.text(appLocalizations.dnsQuery);
@@ -163,7 +181,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(globalState.config.appSetting.toolboxTiles.first, 'ipLookup:small');
 
-    await tester.tap(dns);
+    final dnsResizeTarget = _resizeTarget(dns);
+    expect(dnsResizeTarget, findsOneWidget);
+    await tester.tap(dnsResizeTarget);
     await tester.pump(const Duration(milliseconds: 500));
     expect(
       globalState.config.appSetting.toolboxTiles,
@@ -171,17 +191,17 @@ void main() {
     );
     await tester.tap(find.byIcon(Icons.check_rounded));
     await tester.pumpAndSettle();
-    tester.takeException();
+    expect(tester.takeException(), isNull);
     expect(find.byIcon(Icons.dashboard_customize_outlined), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.dashboard_customize_outlined));
     await tester.pump(const Duration(milliseconds: 500));
-    tester.takeException();
+    expect(tester.takeException(), isNull);
     await tester.tap(find.byIcon(Icons.restart_alt_rounded));
     await tester.pump(const Duration(milliseconds: 500));
     expect(globalState.config.appSetting.toolboxTiles, isEmpty);
     await tester.tap(find.byIcon(Icons.check_rounded));
     await tester.pumpAndSettle();
-    tester.takeException();
+    expect(tester.takeException(), isNull);
   });
 }

@@ -1736,6 +1736,13 @@ class MessageLookup extends MessageLookupByLibrary {
     "rightClickBehavior": MessageLookupByLibrary.simpleMessage("右鍵點擊"),
     "ring": MessageLookupByLibrary.simpleMessage("光環流轉"),
     "ripple": MessageLookupByLibrary.simpleMessage("水波蕩漾"),
+    "rootStatusDisconnected": MessageLookupByLibrary.simpleMessage(
+      "Root · 未連線",
+    ),
+    "rootStatusExplicit": MessageLookupByLibrary.simpleMessage("Root · 手動代理"),
+    "rootStatusInactive": MessageLookupByLibrary.simpleMessage("Root · 未接管"),
+    "rootStatusTproxy": MessageLookupByLibrary.simpleMessage("Root · 透明代理"),
+    "rootStatusTun": MessageLookupByLibrary.simpleMessage("Root TUN"),
     "rotatingCircle": MessageLookupByLibrary.simpleMessage("單圓自轉"),
     "rotatingPlain": MessageLookupByLibrary.simpleMessage("靈板翻轉"),
     "routeAddCount": m75,

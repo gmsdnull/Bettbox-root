@@ -1537,5 +1537,10 @@
   "actionStyle": "按鈕樣式",
   "actionStyleCircle": "圓形",
   "actionStyleGroup": "分組",
-  "actionStyleCapsule": "膠囊"
+  "actionStyleCapsule": "膠囊",
+  "rootStatusTproxy": "Root · 透明代理",
+  "rootStatusTun": "Root TUN",
+  "rootStatusExplicit": "Root · 手動代理",
+  "rootStatusDisconnected": "Root · 未連線",
+  "rootStatusInactive": "Root · 未接管"
 }

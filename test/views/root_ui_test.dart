@@ -124,17 +124,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
   for (final entry in {
-    'tproxy': 'Root · 透明代理',
-    'tun': 'Root TUN',
-    'explicit': 'Root · 手动代理',
+    'tproxy': 'tproxy',
+    'tun': 'tun',
+    'explicit': 'explicit',
   }.entries) {
     testWidgets('Root 状态展示后台网络模式 ${entry.key}', (tester) async {
       await _pump(tester, const OutboundModeV2(), status: _status(entry.key));
-      expect(find.text(entry.value), findsOneWidget);
+      final label = switch (entry.key) {
+        'tproxy' => appLocalizations.rootStatusTproxy,
+        'tun' => appLocalizations.rootStatusTun,
+        _ => appLocalizations.rootStatusExplicit,
+      };
+      expect(find.text(label), findsOneWidget);
       expect(find.text('VPN'), findsNothing);
       expect(find.text(appLocalizations.systemProxy), findsNothing);
       final chipTap = find.ancestor(
-        of: find.text(entry.value),
+        of: find.text(label),
         matching: find.byType(InkWell),
       );
       expect(tester.widget<InkWell>(chipTap.first).onTap, isNull);
@@ -144,7 +149,7 @@ void main() {
 
   testWidgets('Root 未连接时不沿用 VPN 状态', (tester) async {
     await _pump(tester, const OutboundModeV2());
-    expect(find.text('Root · 未连接'), findsOneWidget);
+    expect(find.text(appLocalizations.rootStatusDisconnected), findsOneWidget);
     expect(find.text('VPN'), findsNothing);
     expect(tester.takeException(), isNull);
   });

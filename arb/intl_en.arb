@@ -1536,5 +1536,10 @@
   "actionStyle": "Button style",
   "actionStyleCircle": "Circles",
   "actionStyleGroup": "Grouped",
-  "actionStyleCapsule": "Capsule"
+  "actionStyleCapsule": "Capsule",
+  "rootStatusTproxy": "Root · Transparent proxy",
+  "rootStatusTun": "Root TUN",
+  "rootStatusExplicit": "Root · Manual proxy",
+  "rootStatusDisconnected": "Root · Not connected",
+  "rootStatusInactive": "Root · Not intercepting"
 }

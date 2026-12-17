@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -12,9 +13,10 @@ import (
 )
 
 type Action struct {
-	Id     string      `json:"id"`
-	Method Method      `json:"method"`
-	Data   interface{} `json:"data"`
+	Id      string          `json:"id"`
+	Method  Method          `json:"method"`
+	Data    interface{}     `json:"data"`
+	Context context.Context `json:"-"`
 }
 
 type ActionResult struct {
@@ -163,12 +165,12 @@ func handleAction(action *Action, result ActionResult) {
 		return
 	case asyncTestDelayMethod:
 		data := action.Data.(string)
-		handleAsyncTestDelay(data, func(value string) {
+		handleAsyncTestDelayContext(action.Context, data, func(value string) {
 			result.success(value)
 		})
 		return
 	case asyncTestDelaysMethod:
-		handleAsyncTestDelays(action.Data.(string), func(value string) {
+		handleAsyncTestDelaysContext(action.Context, action.Data.(string), func(value string) {
 			result.success(value)
 		})
 		return
@@ -179,22 +181,22 @@ func handleAction(action *Action, result ActionResult) {
 		return
 	case startSpeedTestMethod:
 		data := action.Data.(string)
-		result.success(toolbox.HandleStartSpeedTest(data))
+		result.success(toolbox.HandleStartSpeedTestContext(action.Context, data))
 		return
 	case probeSpeedTestMethod:
 		data := action.Data.(string)
-		result.success(toolbox.HandleProbeSpeedTest(data))
+		result.success(toolbox.HandleProbeSpeedTestContext(action.Context, data))
 		return
 	case getSpeedTestServersMethod:
 		data := action.Data.(string)
-		result.success(toolbox.HandleSpeedTestServers(data))
+		result.success(toolbox.HandleSpeedTestServersContext(action.Context, data))
 		return
 	case cancelSpeedTestMethod:
 		result.success(toolbox.HandleCancelSpeedTest())
 		return
 	case startStunTestMethod:
 		data := action.Data.(string)
-		result.success(toolbox.HandleStartStunTest(data))
+		result.success(toolbox.HandleStartStunTestContext(action.Context, data))
 		return
 	case cancelStunTestMethod:
 		result.success(toolbox.HandleCancelStunTest())
@@ -206,19 +208,19 @@ func handleAction(action *Action, result ActionResult) {
 		result.success(toolbox.HandleStopIperfServer())
 		return
 	case startIperfClientMethod:
-		result.success(toolbox.HandleStartIperfClient(action.Data.(string)))
+		result.success(toolbox.HandleStartIperfClientContext(action.Context, action.Data.(string)))
 		return
 	case cancelIperfClientMethod:
 		result.success(toolbox.HandleCancelIperfClient())
 		return
 	case startLocalPingMethod:
-		result.success(toolbox.HandleStartLocalPing(action.Data.(string)))
+		result.success(toolbox.HandleStartLocalPingContext(action.Context, action.Data.(string)))
 		return
 	case cancelLocalPingMethod:
 		result.success(toolbox.HandleCancelLocalPing())
 		return
 	case startTracerouteMethod:
-		result.success(toolbox.HandleStartTraceroute(action.Data.(string)))
+		result.success(toolbox.HandleStartTracerouteContext(action.Context, action.Data.(string)))
 		return
 	case cancelTracerouteMethod:
 		result.success(toolbox.HandleCancelTraceroute())
@@ -230,7 +232,7 @@ func handleAction(action *Action, result ActionResult) {
 		result.success(toolbox.HandleRegisterWarp())
 		return
 	case testNodeMethod:
-		result.success(toolbox.HandleTestNode(action.Data.(string)))
+		result.success(toolbox.HandleTestNodeContext(action.Context, action.Data.(string)))
 		return
 	case getOverlayStatusMethod:
 		result.success(handleGetOverlayStatus(action.Data.(string)))
@@ -239,10 +241,10 @@ func handleAction(action *Action, result ActionResult) {
 		result.success(handlePruneOverlay(action.Data.(string)))
 		return
 	case routeTraceMethod:
-		result.success(toolbox.HandleRouteTrace(action.Data.(string)))
+		result.success(toolbox.HandleRouteTraceContext(action.Context, action.Data.(string)))
 		return
 	case dnsQueryMethod:
-		result.success(toolbox.HandleDnsQuery(action.Data.(string)))
+		result.success(toolbox.HandleDnsQueryContext(action.Context, action.Data.(string)))
 		return
 	case dnsTraceMethod:
 		result.success(toolbox.HandleDnsTrace(action.Data.(string)))

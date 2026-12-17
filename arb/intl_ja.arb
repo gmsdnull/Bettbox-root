@@ -1531,5 +1531,10 @@
   "actionStyle": "ボタンのスタイル",
   "actionStyleCircle": "円形",
   "actionStyleGroup": "グループ",
-  "actionStyleCapsule": "カプセル"
+  "actionStyleCapsule": "カプセル",
+  "rootStatusTproxy": "Root · 透過プロキシ",
+  "rootStatusTun": "Root TUN",
+  "rootStatusExplicit": "Root · 手動プロキシ",
+  "rootStatusDisconnected": "Root · 未接続",
+  "rootStatusInactive": "Root · 未接管"
 }

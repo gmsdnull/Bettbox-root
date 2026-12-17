@@ -125,37 +125,47 @@ class OutboundModeV2 extends StatelessWidget {
                 label: appLocalizations.runningMode,
                 iconData: Icons.call_split_sharp,
               ),
-              actions: const [_OutboundStatusChips()],
+              actions: const [OutboundRuntimeStatusChips()],
             ),
             Expanded(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(10.ap, 8.ap, 10.ap, 10.ap),
-                child: Consumer(
-                  builder: (_, ref, _) {
-                    final mode = ref.watch(activeOutboundModeProvider);
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final item in Mode.values) ...[
-                          if (item != Mode.values.first)
-                            const SizedBox(width: 2),
-                          Expanded(
-                            child: _OutboundModeButton(
-                              mode: item,
-                              selected: item == mode,
-                              first: item == Mode.values.first,
-                              last: item == Mode.values.last,
-                            ),
-                          ),
-                        ],
-                      ],
-                    );
-                  },
-                ),
+                child: const OutboundModeSegments(),
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class OutboundModeSegments extends ConsumerWidget {
+  final bool compact;
+
+  const OutboundModeSegments({super.key, this.compact = false});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(activeOutboundModeProvider);
+    return Semantics(
+      label: appLocalizations.outboundMode,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final item in Mode.values) ...[
+            if (item != Mode.values.first) SizedBox(width: compact ? 1 : 2),
+            Expanded(
+              child: _OutboundModeButton(
+                mode: item,
+                selected: item == mode,
+                first: item == Mode.values.first,
+                last: item == Mode.values.last,
+                compact: compact,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -166,12 +176,14 @@ class _OutboundModeButton extends StatelessWidget {
   final bool selected;
   final bool first;
   final bool last;
+  final bool compact;
 
   const _OutboundModeButton({
     required this.mode,
     required this.selected,
     required this.first,
     required this.last,
+    this.compact = false,
   });
 
   IconData get _icon => switch (mode) {
@@ -223,27 +235,38 @@ class _OutboundModeButton extends StatelessWidget {
                   color: Colors.transparent,
                   shape: shape,
                   clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => globalState.appController.changeMode(mode),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        AppIcon(_icon, size: 17, color: foreground),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            Intl.message(mode.name),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.textTheme.bodyMedium?.copyWith(
-                              color: foreground,
-                              fontWeight: selected
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
+                  child: Tooltip(
+                    message: Intl.message(mode.name),
+                    child: InkWell(
+                      onTap: () => globalState.appController.changeMode(mode),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          AppIcon(
+                            _icon,
+                            size: compact ? 13 : 17,
+                            color: foreground,
+                          ),
+                          SizedBox(width: compact ? 2 : 6),
+                          Flexible(
+                            child: Text(
+                              Intl.message(mode.name),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  (compact
+                                          ? context.textTheme.labelSmall
+                                          : context.textTheme.bodyMedium)
+                                      ?.copyWith(
+                                        color: foreground,
+                                        fontWeight: selected
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                      ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -256,8 +279,8 @@ class _OutboundModeButton extends StatelessWidget {
   }
 }
 
-class _OutboundStatusChips extends ConsumerWidget {
-  const _OutboundStatusChips();
+class OutboundRuntimeStatusChips extends ConsumerWidget {
+  const OutboundRuntimeStatusChips({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -265,11 +288,11 @@ class _OutboundStatusChips extends ConsumerWidget {
       final status = ref.watch(rootStatusProvider);
       return _StatusChip(
         label: switch (status?.networkMode) {
-          'tproxy' => 'Root · 透明代理',
-          'tun' => 'Root TUN',
-          'explicit' => 'Root · 手动代理',
-          null => 'Root · 未连接',
-          '' || 'none' => 'Root · 未接管',
+          'tproxy' => appLocalizations.rootStatusTproxy,
+          'tun' => appLocalizations.rootStatusTun,
+          'explicit' => appLocalizations.rootStatusExplicit,
+          null => appLocalizations.rootStatusDisconnected,
+          '' || 'none' => appLocalizations.rootStatusInactive,
           final mode => 'Root · $mode',
         },
         active: status?.isRunning == true && status?.networkReady == true,

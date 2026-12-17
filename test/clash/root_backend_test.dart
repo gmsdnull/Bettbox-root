@@ -62,6 +62,7 @@ class _Daemon implements RootTransport {
   bool dozeSuspended = false;
   bool failStop = false;
   bool inaccessible = false;
+  bool startRemainsPaused = false;
   final capabilities = ['hello', 'status', 'start', 'stop', 'subscribeLogs'];
 
   Map<String, Object?> get status => {
@@ -104,8 +105,8 @@ class _Daemon implements RootTransport {
         }
         return status;
       case 'start':
-        running = true;
-        smartStopped = false;
+        running = !startRemainsPaused;
+        smartStopped = startRemainsPaused;
         return status;
       default:
         throw StateError('Unexpected RPC $method');
@@ -267,6 +268,37 @@ void main() {
     },
   );
 
+  test(
+    'suspending Root transport preserves the recent-task presentation snapshot',
+    () async {
+      await create(AndroidBackendMode.root);
+      final status = backend.status;
+      final capabilities = backend.hello?.capabilities;
+      expect(status, isNotNull);
+      expect(capabilities, isNotNull);
+
+      calls.clear();
+      backend.suspend();
+      expect(backend.status, same(status));
+      expect(backend.hello?.capabilities, equals(capabilities));
+      expect(calls, ['cancel-logs', 'cancel-sockets']);
+      await expectLater(
+        backend.command('stop'),
+        throwsA(
+          isA<RootControlException>().having((e) => e.code, 'code', 'detached'),
+        ),
+      );
+      expect(calls, ['cancel-logs', 'cancel-sockets']);
+
+      calls.clear();
+      backend.setForeground(true);
+      await backend.refresh();
+      expect(backend.status?.profileName, 'Remote profile');
+      expect(backend.hello?.capabilities, equals(capabilities));
+      expect(calls, ['status', 'subscribeLogs']);
+    },
+  );
+
   test('Root 策略暂停状态变化会通知界面，切回 VPN 前仍必须停止', () async {
     await create(AndroidBackendMode.root);
     var updates = 0;
@@ -381,6 +413,51 @@ void main() {
       expect(platform.mode, AndroidBackendMode.root);
       expect(backend.isRoot, isTrue);
       expect(daemon.running, isTrue);
+      expect(
+        calls,
+        containsAllInOrder([
+          'stop',
+          'status',
+          'store-vpn',
+          'prepare-vpn-false',
+          'store-root',
+          'quiesce-vpn',
+          'shutdown-vpn-core',
+          'start',
+        ]),
+      );
+    },
+  );
+
+  test(
+    'failed VPN initialization preserves a smart-stopped Root run intent',
+    () async {
+      await create(AndroidBackendMode.root);
+      daemon
+        ..running = false
+        ..smartStopped = true
+        ..startRemainsPaused = true;
+      await backend.refresh();
+      expect(backend.status?.desiredRunning, isTrue);
+      expect(backend.status?.isRunning, isFalse);
+      calls.clear();
+
+      await expectLater(
+        choose(AndroidBackendMode.vpn, failPrepare: true),
+        throwsA(
+          isA<RootControlException>().having(
+            (error) => error.code,
+            'error code',
+            'vpn_unavailable',
+          ),
+        ),
+      );
+
+      expect(platform.mode, AndroidBackendMode.root);
+      expect(daemon.running, isFalse);
+      expect(daemon.smartStopped, isTrue);
+      expect(backend.status?.desiredRunning, isTrue);
+      expect(backend.status?.isRunning, isFalse);
       expect(
         calls,
         containsAllInOrder([

@@ -326,7 +326,7 @@ func (d *rootDaemon) pollRuntime() {
 
 func rootVerbNeedsNetworkScript(verb string) bool {
 	switch verb {
-	case "serve", "app-run", "app-stop", "app-supervise", "app-info", "app-restore", "app-uninstall":
+	case "serve", "app-run", "app-stop", "app-supervise", "app-info", "app-restore", "app-uninstall", "app-prune":
 		return true
 	default:
 		return false
@@ -370,7 +370,7 @@ func rootMain(args []string) error {
 		}
 		fmt.Println("BETTBOX_TOKEN:" + t) // authenticated su stdout only
 		return nil
-	case "app-run", "app-stop", "app-supervise", "app-info", "app-restore", "app-uninstall":
+	case "app-run", "app-stop", "app-supervise", "app-info", "app-restore", "app-uninstall", "app-prune":
 		if fs.NArg() != 0 {
 			return errors.New("unexpected App runtime arguments")
 		}

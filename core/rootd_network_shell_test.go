@@ -101,6 +101,42 @@ func TestRootNetworkShellWithoutNATLifecycle(t *testing.T) {
 	}
 }
 
+func TestRootNetworkShellRefusesVPNInEitherAddressFamily(t *testing.T) {
+	for _, family := range []string{"4", "6"} {
+		t.Run("ipv"+family, func(t *testing.T) {
+			sh, harness, base := rootNetworkShellHarness(t)
+			if err := os.MkdirAll(filepath.Join(base, "mock"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			rule := "100: from all lookup tun0\n"
+			path := filepath.Join(base, "mock", family+".rule")
+			if err := os.WriteFile(path, []byte(rule), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := rootRunNetworkShell(t, sh, harness, base, "tproxy", "none", "up", false); err == nil {
+				t.Fatal("Root capture started while an Android VPN policy rule was present")
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != rule {
+				t.Fatalf("VPN policy rule changed: %q (%v)", got, err)
+			}
+			if _, err := os.Stat(filepath.Join(base, "run", "network.owner")); !os.IsNotExist(err) {
+				t.Fatalf("network owner marker was written despite active VPN: %v", err)
+			}
+			for _, name := range []string{"OUTPUT", "PREROUTING", "BBX1_OUTPUT", "BBX1_INPUT", "BBX1_DNS"} {
+				for _, table := range []string{"mangle", "nat"} {
+					chain := filepath.Join(base, "mock", family+"."+table+"."+name)
+					if name == "OUTPUT" || name == "PREROUTING" {
+						continue
+					}
+					if _, err := os.Stat(chain); !os.IsNotExist(err) {
+						t.Fatalf("Bettbox chain was created despite active VPN: %s (%v)", chain, err)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestRootNetworkShellPartialInstallRollback(t *testing.T) {
 	for _, mode := range []string{"tproxy", "tun"} {
 		t.Run(mode, func(t *testing.T) {
@@ -218,5 +254,71 @@ func TestRootNetworkShellDrainsDuplicatePolicyRules(t *testing.T) {
 			}
 			rootAssertNetworkShellClean(t, base)
 		})
+	}
+}
+
+func TestRootNetworkShellRefusesUnownedCaptureCleanup(t *testing.T) {
+	for _, marker := range []struct{ name, contents string }{
+		{"missing", ""},
+		{"corrupt", "invalid-owner\n"},
+		{"previous-boot", "previous-boot\n"},
+	} {
+		for _, residue := range []struct{ name, path, contents string }{
+			{"ipv4-chain", "4.mangle.BBX1_OUTPUT", ""},
+			{"ipv6-chain", "6.mangle.BBX1_DNS", ""},
+			{"legacy-nat", "4.nat.BBX1_DNS", "-p udp --dport 53 -j REDIRECT --to-ports 17982\n"},
+			{"policy-rule", "4.rule", "9900: from all fwmark 0x20000000/0x20000000 lookup 17979\n"},
+			{"tproxy-route", "6.route", "local default dev lo\n"},
+			{"tun-route", "4.route", "default dev bbx0\n"},
+		} {
+			t.Run(marker.name+"/"+residue.name, func(t *testing.T) {
+				sh, harness, base := rootNetworkShellHarness(t)
+				for _, dir := range []string{"run", "mock"} {
+					if err := os.MkdirAll(filepath.Join(base, dir), 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				owner := filepath.Join(base, "run", "network.owner")
+				if marker.contents != "" {
+					if err := os.WriteFile(owner, []byte(marker.contents), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				path := filepath.Join(base, "mock", residue.path)
+				if err := os.WriteFile(path, []byte(residue.contents), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := rootRunNetworkShell(t, sh, harness, base, "tproxy", "4", "down", false); err == nil {
+					t.Fatal("cleanup reported success despite unverified ownership and residual capture state")
+				}
+				if got, err := os.ReadFile(owner); marker.contents == "" {
+					if !os.IsNotExist(err) {
+						t.Fatalf("missing owner was replaced: %q (%v)", got, err)
+					}
+				} else if err != nil || string(got) != marker.contents {
+					t.Fatalf("unverified owner was changed: %q (%v)", got, err)
+				}
+				if got, err := os.ReadFile(path); err != nil || string(got) != residue.contents {
+					t.Fatalf("unowned network state was changed: %q (%v)", got, err)
+				}
+			})
+		}
+	}
+}
+
+func TestRootNetworkShellRemovesStaleOwnerOnlyWhenNetworkIsClean(t *testing.T) {
+	sh, harness, base := rootNetworkShellHarness(t)
+	if err := os.MkdirAll(filepath.Join(base, "run"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "run", "network.owner"), []byte("previous-boot\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := rootRunNetworkShell(t, sh, harness, base, "tproxy", "none", "down", false); err != nil {
+		t.Fatal(err)
+	}
+	rootAssertNetworkShellClean(t, base)
+	if err := rootRunNetworkShell(t, sh, harness, base, "tproxy", "none", "down", false); err != nil {
+		t.Fatalf("cleanup failed after the clean owner had already been removed: %v", err)
 	}
 }

@@ -380,6 +380,15 @@ class AndroidBackendController extends ChangeNotifier {
     }
   }
 
+  /// Pause the foreground-only transport while keeping the last known
+  /// presentation state available for Android's recent-task snapshot.
+  /// Commands remain unavailable until [setForeground] attaches again.
+  void suspend() {
+    if (_disposed || !_foreground) return;
+    _foreground = false;
+    _detach(preserveState: true);
+  }
+
   void _attach() {
     if (!_foreground || !isRoot || _disposed) return;
     Zone.root.run(() {
@@ -394,16 +403,18 @@ class AndroidBackendController extends ChangeNotifier {
     if (subscription != null) unawaited(subscription.cancel());
   }
 
-  void _detach({bool notify = true}) {
+  void _detach({bool notify = true, bool preserveState = false}) {
     _attachment++;
     _poller?.cancel();
     _poller = null;
     _closeEvents();
     _transport.cancelActive();
-    _hello = null;
-    _instanceId = null;
-    _status = null;
-    _error = null;
+    if (!preserveState) {
+      _hello = null;
+      _instanceId = null;
+      _status = null;
+      _error = null;
+    }
     if (notify && !_disposed) notifyListeners();
   }
 
@@ -615,12 +626,15 @@ class AndroidBackendController extends ChangeNotifier {
               _mode = AndroidBackendMode.root;
               if (_foreground &&
                   _attachment == attachment + 1 &&
-                  previous.isRunning) {
+                  previous.desiredRunning) {
                 final current = await _readStatus();
                 if (current.instanceId == stopped.instanceId &&
                     current.revision == stopped.revision &&
                     !current.needsStop) {
-                  if (!(await command('start')).isRunning) {
+                  final restored = await command('start');
+                  if (previous.isRunning
+                      ? !restored.isRunning
+                      : !restored.desiredRunning) {
                     throw const RootControlException(
                       'root_restore_failed',
                       '无法恢复之前的 Root 运行状态。',

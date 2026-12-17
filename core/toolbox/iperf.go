@@ -60,9 +60,16 @@ func iperfSocketControl(network, address string, c syscall.RawConn) error {
 }
 
 func HandleStartIperfClient(paramsString string) string {
+	return HandleStartIperfClientContext(context.Background(), paramsString)
+}
+
+func HandleStartIperfClientContext(parent context.Context, paramsString string) string {
 	params := IperfClientParams{}
 	_ = json.Unmarshal([]byte(paramsString), &params)
-	ctx, cancel := context.WithCancel(context.Background())
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	iperfClientLock.Lock()
 	if iperfClientCancel != nil {
 		iperfClientCancel()

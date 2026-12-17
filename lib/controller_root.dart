@@ -9,7 +9,9 @@ extension AndroidRootAppController on AppController {
     }
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     androidBackend.setForeground(
-      (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+      (lifecycle == null ||
+              lifecycle == AppLifecycleState.resumed ||
+              lifecycle == AppLifecycleState.inactive) &&
           !globalState.isExiting,
     );
     _syncRootRuntime();

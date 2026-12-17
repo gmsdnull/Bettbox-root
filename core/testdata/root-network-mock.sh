@@ -16,10 +16,18 @@ xt() {
   case "$fake_action" in
     -N) [ ! -e "$fake_file" ] || return 1; : > "$fake_file" ;;
     -S)
-      [ -n "$fake_chain" ] || return 0
-      [ -f "$fake_file" ] || return 1
-      printf '%s\n' "-N $fake_chain"
-      sed "s/^/-A $fake_chain /" "$fake_file"
+      if [ -n "$fake_chain" ]; then
+        [ -f "$fake_file" ] || return 1
+        printf '%s\n' "-N $fake_chain"
+        sed "s/^/-A $fake_chain /" "$fake_file"
+      else
+        for fake_entry in "$base/mock/$family.$fake_table."*; do
+          [ -f "$fake_entry" ] || continue
+          fake_name=${fake_entry##*.}
+          printf '%s\n' "-N $fake_name"
+          sed "s/^/-A $fake_name /" "$fake_entry"
+        done
+      fi
       ;;
     -C) [ -f "$fake_file" ] && grep -Fqx -- "$*" "$fake_file" ;;
     -A|-I)
@@ -47,7 +55,12 @@ ipt() {
   fake_ip_kind=$1; fake_ip_action=$2; shift 2
   fake_ip_file="$base/mock/$family.$fake_ip_kind"
   case "$fake_ip_kind:$fake_ip_action" in
-    rule:show|route:show) [ ! -f "$fake_ip_file" ] || cat "$fake_ip_file" ;;
+    rule:show) [ ! -f "$fake_ip_file" ] || cat "$fake_ip_file" ;;
+    route:show)
+      [ -f "$fake_ip_file" ] || return 0
+      if [ "${2:-}" = all ]; then sed "s/$/ table $TABLE/" "$fake_ip_file"
+      else cat "$fake_ip_file"; fi
+      ;;
     rule:add) printf '%s\n' "$PREF: from all fwmark $TAG lookup $TABLE" >> "$fake_ip_file" ;;
     rule:del)
       fake_rule="$PREF: from all fwmark $TAG lookup $TABLE"
@@ -63,7 +76,6 @@ ipt() {
     *) return 2 ;;
   esac
 }
-check_vpn() { return 0; }
 tun_up() { return 0; }
 mkdir -p "$base/mock" "$base/run"
 for fake_family in 4 6; do

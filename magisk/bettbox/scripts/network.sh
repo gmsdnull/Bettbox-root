@@ -120,10 +120,41 @@ legacy_nat_available() { xt -t nat -S >/dev/null 2>&1; }
 ipt() { ip "-$family" "$@"; }
 owned() { [ -f "$owner" ] && [ "$(cat "$owner")" = "$boot" ]; }
 
+# A stale marker can survive a reboot, when kernel routing state is already
+# gone. Do not treat a mismatched marker as proof of ownership: first ensure
+# none of this script's uniquely named capture chains, policy rules, or routes
+# remain. A failed probe is ambiguous and must keep cleanup fail-closed.
+network_artifacts_present() {
+  for f in 4 6; do
+    select_family "$f"
+    rules=$(xt -t mangle -S) || return 2
+    case "$rules" in *BBX1_OUTPUT*|*BBX1_INPUT*|*BBX1_DNS*) return 0 ;; esac
+    if legacy_nat_available; then
+      rules=$(xt -t nat -S) || return 2
+      case "$rules" in *BBX1_DNS*) return 0 ;; esac
+    fi
+    policy_entries=$(ipt rule show) || return 2
+    if printf '%s\n' "$policy_entries" | grep -Eq "^$PREF:.*fwmark $TAG.*lookup $TABLE( |$)"; then
+      return 0
+    fi
+    # Querying one nonexistent table fails on some Android/iproute2 builds.
+    # The all-tables query is valid after reboot and includes table numbers.
+    routes=$(ipt route show table all) || return 2
+    if printf '%s\n' "$routes" | grep -Eq "(^| )table $TABLE( |$)"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 check_vpn() {
-  if ip -4 rule show | grep -Eq 'lookup (tun|tap)[0-9]'; then
-    sayerr 'an Android VPN is active; stop it before using Bettbox Root'; return 1
-  fi
+  for f in 4 6; do
+    select_family "$f"
+    rules=$(ipt rule show) || { sayerr "cannot inspect IPv$family policy rules"; return 1; }
+    if printf '%s\n' "$rules" | grep -Eq 'lookup (tun|tap)[0-9]'; then
+      sayerr 'an Android VPN is active; stop it before using Bettbox Root'; return 1
+    fi
+  done
   [ "$(settings get global private_dns_mode 2>/dev/null)" != hostname ] || {
     sayerr 'strict Private DNS is active; choose Automatic or Off before starting Bettbox Root'; return 1
   }
@@ -311,7 +342,16 @@ cleanup_one() {
 }
 
 cleanup_all() {
-  if ! owned; then [ ! -e "$owner" ] || rm -f "$owner"; return 0; fi
+  if ! owned; then
+    network_artifacts_present
+    artifact_state=$?
+    case "$artifact_state" in
+      0) sayerr 'Bettbox network ownership is unverified while capture state remains'; return 1 ;;
+      1) [ ! -e "$owner" ] || rm -f "$owner" || return 1 ;;
+      *) sayerr 'cannot verify Bettbox network state without its owner marker'; return 1 ;;
+    esac
+    return 0
+  fi
   ok=0
   for f in 4 6; do select_family "$f"; cleanup_one || ok=1; done
   if [ "$ok" = 0 ]; then rm -f "$owner"; else sayerr 'Bettbox network cleanup incomplete'; fi

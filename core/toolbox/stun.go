@@ -697,9 +697,16 @@ func (n *natTester) localAddress(pc net.PacketConn, server netip.AddrPort) (stri
 }
 
 func HandleStartStunTest(paramsString string) string {
+	return HandleStartStunTestContext(context.Background(), paramsString)
+}
+
+func HandleStartStunTestContext(parent context.Context, paramsString string) string {
 	params := StunTestParams{}
 	_ = json.Unmarshal([]byte(paramsString), &params)
-	ctx, cancel := context.WithCancel(context.Background())
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	stunLock.Lock()
 	if stunCancel != nil {
 		stunCancel()

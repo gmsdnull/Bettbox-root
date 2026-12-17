@@ -31,6 +31,10 @@ import 'package:flutter_svg/svg.dart';
 const Duration _kMinLoadingDuration = Duration(seconds: 1);
 
 const _optionIcons = {
+  '拦截追踪与遥测': Icons.privacy_tip_outlined,
+  '保护局域网短主机名': Icons.lan_outlined,
+  '拦截应用HTTPDNS': Icons.dns_outlined,
+  '拦截常见STUN端口': Icons.call_end_outlined,
   '极简国内外分流模式': Icons.looks_one_outlined,
   '生成地区自动选择组': Icons.auto_mode,
   '隐藏地区手动选择组': Icons.visibility_off,
@@ -40,6 +44,13 @@ const _optionIcons = {
   '过滤高倍率节点': Icons.trending_up,
   '过滤非地区节点': Icons.public_off,
   '优先连接IPv6节点': Icons.looks_6_outlined,
+};
+
+const _privacyHints = {
+  '拦截追踪与遥测': '需启用 AdBlock 并选择 REJECT。关闭此项可恢复基础广告规则。',
+  '保护局域网短主机名': '在本机拒绝解析 printer 等短名。需要按短名访问设备时，关闭后使用系统 DNS。',
+  '拦截应用HTTPDNS': '拦截列表内的 HTTPDNS 域名，部分应用可能无法加载。',
+  '拦截常见STUN端口': '限制常见 STUN / TURN 端口，可能影响语音、视频和游戏。无法隐藏所有 WebRTC 地址。',
 };
 
 bool _isValidIconUrl(String? url) {
@@ -1296,6 +1307,9 @@ class _ScriptOptionTile extends StatelessWidget {
                   context.resolveIcon(_optionIcons[label] ?? Icons.alt_route),
                 ),
           title: EmojiText(label),
+          subtitle: _privacyHints[label] == null
+              ? null
+              : Text(_privacyHints[label]!),
           trailing: Switch(value: value, onChanged: onChanged),
         ),
       ),

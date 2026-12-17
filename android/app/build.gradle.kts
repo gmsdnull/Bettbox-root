@@ -57,6 +57,18 @@ android {
         }
     }
 
+    // Debug builds are intentionally usable without a release keystore, but a
+    // release APK/AAB must never be emitted with the local debug key by accident.
+    tasks.configureEach {
+        if (name.startsWith("validateSigning") && name.endsWith("Release")) {
+            doFirst {
+                check(isRelease) {
+                    "Release signing is not configured. Provide android/app/keystore.jks and release credentials in android/local.properties."
+                }
+            }
+        }
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = true
@@ -91,6 +103,7 @@ dependencies {
         exclude(group = "com.google.guava", module = "guava")
     }
     implementation("androidx.core:core-splashscreen:1.0.1")
+    testImplementation("junit:junit:4.13.2")
 }
 
 configurations.all {

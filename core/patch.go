@@ -638,10 +638,8 @@ func referencedGroups(raw *config.RawConfig, params *PatchParams) map[string]boo
 			if err != nil {
 				continue
 			}
-			for _, part := range strings.Split(u.Fragment, "&") {
-				if part != "" && !strings.Contains(part, "=") {
-					referenced[part] = true
-				}
+			if group, _ := config.NameServerFragment(u); group != "" {
+				referenced[group] = true
 			}
 		}
 	}

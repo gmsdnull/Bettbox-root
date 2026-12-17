@@ -194,6 +194,25 @@ func rootActionData(method Method, raw json.RawMessage) (any, error) {
 }
 
 func rootAction(ctx context.Context, req rootcontrol.Request) (any, error) {
+	return rootActionWithDispatcher(ctx, req, rootDispatchAction)
+}
+
+type rootActionDispatcher func(context.Context, Method, any, ActionResult)
+
+func rootDispatchAction(ctx context.Context, method Method, data any, reply ActionResult) {
+	if method == Method("getInterfaces") {
+		// getInterfaces normally lives in the platform dispatcher, not the
+		// shared action switch. The daemon owns its own network namespace view.
+		reply.success(handleGetInterfaces())
+		return
+	}
+	handleAction(&Action{Method: method, Data: data, Context: ctx}, reply)
+}
+
+func rootActionWithDispatcher(ctx context.Context, req rootcontrol.Request, dispatch rootActionDispatcher) (any, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	method := Method(req.Method)
 	if req.Method == "resetConnections" {
 		method = resetConnectionsMethod
@@ -201,6 +220,9 @@ func rootAction(ctx context.Context, req rootcontrol.Request) (any, error) {
 	data, err := rootActionData(method, req.Data)
 	if err != nil {
 		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, rootError("timeout", "Mihomo action timed out")
 	}
 	result := make(chan ActionResult, 1)
 	reply := ActionResult{Method: method, reply: func(value ActionResult) {
@@ -210,16 +232,13 @@ func rootAction(ctx context.Context, req rootcontrol.Request) (any, error) {
 		}
 	}}
 	go func() {
-		// getInterfaces normally lives in the platform dispatcher, not the
-		// shared action switch. The daemon owns its own network namespace view.
-		if method == Method("getInterfaces") {
-			reply.success(handleGetInterfaces())
-			return
-		}
-		handleAction(&Action{Method: method, Data: data}, reply)
+		dispatch(ctx, method, data, reply)
 	}()
 	select {
 	case value := <-result:
+		if ctx.Err() != nil {
+			return nil, rootError("timeout", "Mihomo action timed out")
+		}
 		if value.Code != 0 {
 			return nil, rootError("core_failed", "Mihomo action failed")
 		}

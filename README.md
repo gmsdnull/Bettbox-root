@@ -81,7 +81,7 @@ Root 管理器仅用于授予 `su` 权限。使用 Magisk、KernelSU 或 APatch�
 - Go，需满足 [core/go.mod](core/go.mod) 及其依赖的版本要求。
 - JDK 21、Android SDK 36、Build Tools 36.0.0、NDK `28.2.13676358`。
 - Rust / Cargo 及 Android 编译目标；编辑器插件构建还会用到 SDK 34/35 和 CMake 3.22.1。
-- Windows 构建还需 LLVM，并将 `LIBCLANG_PATH` 指向包含 `libclang.dll` 的目录。
+- Windows 构建还需 LLVM，并将 `LIBCLANG_PATH` 指向包含 `libclang.dll` 的目录；安装 Visual Studio 2022 Build Tools 的「使用 C++ 的桌面开发」工作负载（含 MSVC 和 Windows SDK），因为 Scoop 稳定版 Rust 使用 MSVC host toolchain，构建依赖 `link.exe`。
 
 设置 `ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）与 `JAVA_HOME`。本分支的构建入口是 [scripts/build_android_root.py](scripts/build_android_root.py)：
 
@@ -92,6 +92,19 @@ cd Bettbox-root
 # 构建双 ABI Root 后台、内置运行包与 APK
 python .\scripts\build_android_root.py --fetch-assets --apk
 ```
+
+### Windows 当前终端环境
+
+已安装 Scoop Rust、LLVM（含 `libclang.dll`）、JDK、Flutter 和 Android SDK 后，可在新终端或尚未继承新环境变量的 Codex 终端中，先运行 [scripts/android_env.ps1](scripts/android_env.ps1)：
+
+```powershell
+. .\scripts\android_env.ps1
+# 可显式选择与 .fvmrc 一致的 Flutter 3.47.9 和已有 Android SDK：
+. .\scripts\android_env.ps1 -FlutterSdk 'C:\SDKs\flutter-3.47.9\flutter' -AndroidSdk 'C:\Android\Sdk'
+python .\scripts\build_android_root.py --fetch-assets --apk
+```
+
+脚本从当前进程、用户环境变量及 Scoop 安装目录加载 Rust/JDK/Flutter/LLVM 路径，将所选 SDK 同时设为当前进程的 `ANDROID_HOME` 和 `ANDROID_SDK_ROOT`，并检查 NDK `28.2.13676358`、Build Tools `36.0.0` 和 `libclang.dll`；不安装组件，也不修改用户/系统环境变量。`LIBCLANG_PATH` 按当前进程、用户变量、Scoop `apps/llvm/current/bin` 的顺序选择，该目录也加入当前进程 `PATH` 供 DLL 依赖加载。Android SDK 优先使用 `-AndroidSdk`，否则按 `ANDROID_HOME`、用户变量、`ANDROID_SDK_ROOT`、Scoop `android-clt` 的顺序查找。Flutter 持久化的 `android-sdk` 设置可能覆盖环境变量；脚本只对不一致发出警告。可选择与该设置一致的 `-AndroidSdk`，或在确实需要时自行执行 `flutter config --android-sdk <SDK目录>` 修改该持久设置。
 
 如只需 Root 后台与内置运行包，可去掉 `--apk`。`--fetch-assets` 只下载缺失的资源，并校验脚本固定的 SHA-256；已有文件摘要不匹配或上游资源发生变化时会报错，需要提供摘要匹配的资源。
 

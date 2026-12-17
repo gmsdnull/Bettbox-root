@@ -50,6 +50,16 @@ func TestActionResultJson(t *testing.T) {
 			if header.Raw != c.raw {
 				t.Fatalf("raw = %v, want %v", header.Raw, c.raw)
 			}
+			if c.name == "invalid utf8" {
+				var decoded string
+				if err := json.Unmarshal([]byte(payload), &decoded); err != nil {
+					t.Fatal(err)
+				}
+				if decoded != "a�b" {
+					t.Fatalf("decoded payload = %q, want %q", decoded, "a�b")
+				}
+				return
+			}
 			if payload != c.payload {
 				t.Fatalf("payload = %q, want %q", payload, c.payload)
 			}

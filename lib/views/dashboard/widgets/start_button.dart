@@ -14,6 +14,7 @@ import 'package:intl/intl.dart' show Intl;
 
 import 'tile.dart';
 import 'quick_options.dart';
+import 'outbound_mode.dart';
 
 class StartButton extends ConsumerStatefulWidget {
   final DashboardTileSize? size;
@@ -79,22 +80,25 @@ class _StartButtonState extends ConsumerState<StartButton> {
     );
   }
 
-  List<Widget> _buildChips() {
+  List<Widget> _buildChips({bool compactModePicker = false}) {
     final mode = ref.watch(activeOutboundModeProvider);
     final tun = ref.watch(patchClashConfigProvider.select((s) => s.tun.enable));
     final systemProxy = ref.watch(
       networkSettingProvider.select((s) => s.systemProxy),
     );
     return [
-      DashboardChip(
-        icon: switch (mode) {
-          Mode.rule => Icons.alt_route_rounded,
-          Mode.global => Icons.language_rounded,
-          Mode.direct => Icons.east_rounded,
-        },
-        label: Intl.message(mode.name),
-        onTap: () => showOutboundModeSheet(context),
-      ),
+      if (compactModePicker)
+        SizedBox(height: 28, child: const OutboundModeSegments(compact: true))
+      else
+        DashboardChip(
+          icon: switch (mode) {
+            Mode.rule => Icons.alt_route_rounded,
+            Mode.global => Icons.language_rounded,
+            Mode.direct => Icons.east_rounded,
+          },
+          label: Intl.message(mode.name),
+          onTap: () => showOutboundModeSheet(context),
+        ),
       if (system.isDesktop && tun)
         DashboardChip(
           icon: Icons.vpn_lock_rounded,
@@ -171,7 +175,9 @@ class _StartButtonState extends ConsumerState<StartButton> {
         state.isInit && !state.hasProfile && !_isDisabled && !isSmartStopped;
     final colorScheme = context.colorScheme;
     final isTall = size == DashboardTileSize.tall;
-    final chips = isStart && !isSmartStopped ? _buildChips() : const <Widget>[];
+    final chips = isStart && !isSmartStopped
+        ? _buildChips(compactModePicker: size == DashboardTileSize.wide)
+        : const <Widget>[];
     final status = _buildStatus(
       context,
       state,
@@ -198,6 +204,7 @@ class _StartButtonState extends ConsumerState<StartButton> {
             : appLocalizations.powerSwitch,
         iconData: Icons.power_settings_new,
       ),
+      actions: isTall ? const [] : const [OutboundRuntimeStatusChips()],
       mark: DashboardDecor.icon(context, Icons.power_settings_new, 80),
       markBottom: !isTall,
       markAngle: isTall ? -0.08 : 0.1,

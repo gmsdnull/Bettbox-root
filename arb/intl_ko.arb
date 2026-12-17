@@ -1531,5 +1531,10 @@
   "actionStyle": "버튼 스타일",
   "actionStyleCircle": "원형",
   "actionStyleGroup": "그룹",
-  "actionStyleCapsule": "캡슐"
+  "actionStyleCapsule": "캡슐",
+  "rootStatusTproxy": "Root · 투명 프록시",
+  "rootStatusTun": "Root TUN",
+  "rootStatusExplicit": "Root · 수동 프록시",
+  "rootStatusDisconnected": "Root · 연결되지 않음",
+  "rootStatusInactive": "Root · 트래픽을 가로채지 않음"
 }

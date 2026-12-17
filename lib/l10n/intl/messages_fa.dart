@@ -2316,6 +2316,19 @@ class MessageLookup extends MessageLookupByLibrary {
     "rightClickBehavior": MessageLookupByLibrary.simpleMessage("کلیک راست"),
     "ring": MessageLookupByLibrary.simpleMessage("حلقه"),
     "ripple": MessageLookupByLibrary.simpleMessage("موج آب"),
+    "rootStatusDisconnected": MessageLookupByLibrary.simpleMessage(
+      "Root · متصل نیست",
+    ),
+    "rootStatusExplicit": MessageLookupByLibrary.simpleMessage(
+      "Root · پراکسی دستی",
+    ),
+    "rootStatusInactive": MessageLookupByLibrary.simpleMessage(
+      "Root · ترافیک رهگیری نمی‌شود",
+    ),
+    "rootStatusTproxy": MessageLookupByLibrary.simpleMessage(
+      "Root · پراکسی شفاف",
+    ),
+    "rootStatusTun": MessageLookupByLibrary.simpleMessage("Root TUN"),
     "rotatingCircle": MessageLookupByLibrary.simpleMessage("چرخش تک‌دایره"),
     "rotatingPlain": MessageLookupByLibrary.simpleMessage("صفحه چرخان"),
     "routeAddCount": m75,

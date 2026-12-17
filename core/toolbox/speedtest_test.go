@@ -378,7 +378,7 @@ func TestSpeedTesterProbeOnly(t *testing.T) {
 }
 
 func TestSpeedTestProbeSharesCancel(t *testing.T) {
-	ctx, finish := beginSpeedTest()
+	ctx, finish := beginSpeedTest(context.Background())
 	defer finish()
 	HandleCancelSpeedTest()
 	select {
@@ -386,8 +386,8 @@ func TestSpeedTestProbeSharesCancel(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("cancel should stop the probe")
 	}
-	next, finishNext := beginSpeedTest()
-	_, finishLast := beginSpeedTest()
+	next, finishNext := beginSpeedTest(context.Background())
+	_, finishLast := beginSpeedTest(context.Background())
 	defer finishLast()
 	finishNext()
 	if next.Err() == nil {
@@ -398,6 +398,32 @@ func TestSpeedTestProbeSharesCancel(t *testing.T) {
 	speedTestLock.Unlock()
 	if !active {
 		t.Fatal("finishing a stale probe must keep the newer cancel")
+	}
+}
+
+func TestSpeedTestRequestCancellationAndStaleFinish(t *testing.T) {
+	parent, cancelParent := context.WithCancel(context.Background())
+	first, finishFirst := beginSpeedTest(parent)
+	second, finishSecond := beginSpeedTest(context.Background())
+	defer finishSecond()
+
+	if first.Err() == nil {
+		t.Fatal("starting a new speed test should cancel the previous one")
+	}
+	if second.Err() != nil {
+		t.Fatalf("new speed test canceled unexpectedly: %v", second.Err())
+	}
+	finishFirst()
+	cancelParent()
+	if second.Err() != nil {
+		t.Fatalf("canceling the previous request canceled the current speed test: %v", second.Err())
+	}
+
+	speedTestLock.Lock()
+	active := speedTestCancel != nil
+	speedTestLock.Unlock()
+	if !active {
+		t.Fatal("finishing a stale request cleared the current speed test cancel function")
 	}
 }
 

@@ -13264,6 +13264,51 @@ class AppLocalizations {
       args: [],
     );
   }
+
+  /// `Root · Transparent proxy`
+  String get rootStatusTproxy {
+    return Intl.message(
+      'Root · Transparent proxy',
+      name: 'rootStatusTproxy',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Root TUN`
+  String get rootStatusTun {
+    return Intl.message('Root TUN', name: 'rootStatusTun', desc: '', args: []);
+  }
+
+  /// `Root · Manual proxy`
+  String get rootStatusExplicit {
+    return Intl.message(
+      'Root · Manual proxy',
+      name: 'rootStatusExplicit',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Root · Not connected`
+  String get rootStatusDisconnected {
+    return Intl.message(
+      'Root · Not connected',
+      name: 'rootStatusDisconnected',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Root · Not intercepting`
+  String get rootStatusInactive {
+    return Intl.message(
+      'Root · Not intercepting',
+      name: 'rootStatusInactive',
+      desc: '',
+      args: [],
+    );
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<AppLocalizations> {

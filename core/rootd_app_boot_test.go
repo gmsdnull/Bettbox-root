@@ -7,13 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 )
 
 func rootAppBootTestHome(t *testing.T) string {
 	t.Helper()
-	home := filepath.Join(t.TempDir(), "bettbox")
+	home := filepath.Join(rootTestTempDir(t), "bettbox")
 	if err := rootInitHome(home); err != nil {
 		t.Fatal(err)
 	}
@@ -141,16 +140,9 @@ func TestRootAppBootRemoveIsScopedAndIdempotent(t *testing.T) {
 func TestRootAppUninstallAndFirstInstallRollbackCleanBoot(t *testing.T) {
 	for _, rollback := range []bool{false, true} {
 		t.Run(map[bool]string{false: "uninstall", true: "rollback"}[rollback], func(t *testing.T) {
-			home := rootAppBootTestHome(t)
-			appDir := filepath.Join(home, "app-runtime")
-			if err := os.Mkdir(appDir, 0700); err != nil {
-				t.Fatal(err)
-			}
-			for name, value := range map[string]string{"active": strings.Repeat("a", 32), "owner": "previous_release=\n"} {
-				if err := rootAtomicWrite(filepath.Join(appDir, name), []byte(value)); err != nil {
-					t.Fatal(err)
-				}
-			}
+			home, executable, network := rootAppRuntimeTestFixture(t)
+			state := &rootAppRuntimeTestSeams{processes: map[int]rootAppRuntimeTestProcess{}}
+			installRootAppRuntimeTestSeams(t, state)
 			profile := filepath.Join(home, "state", "active.json")
 			if err := rootAtomicWrite(profile, []byte("saved-profile")); err != nil {
 				t.Fatal(err)
@@ -160,9 +152,9 @@ func TestRootAppUninstallAndFirstInstallRollbackCleanBoot(t *testing.T) {
 			}
 			var err error
 			if rollback {
-				err = rootAppRestore(home, "unused", "unused")
+				err = rootAppRestore(home, executable, network)
 			} else {
-				err = rootAppUninstall(home)
+				err = rootAppUninstall(home, network)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -172,6 +164,9 @@ func TestRootAppUninstallAndFirstInstallRollbackCleanBoot(t *testing.T) {
 			}
 			if saved, err := os.ReadFile(profile); err != nil || string(saved) != "saved-profile" {
 				t.Fatalf("saved profile was changed: %q, %v", saved, err)
+			}
+			if len(state.cleanupCalls) != 1 || state.cleanupCalls[0] != network {
+				t.Fatalf("network cleanup calls = %v, want %q", state.cleanupCalls, network)
 			}
 		})
 	}

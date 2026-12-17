@@ -21,6 +21,119 @@ func rootTestString(value string) json.RawMessage {
 	return encoded
 }
 
+func TestRootActionPassesRequestCancellationToItsWorker(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan struct{})
+	finished := make(chan struct{})
+	type actionResult struct {
+		err error
+	}
+	returned := make(chan actionResult, 1)
+	go func() {
+		_, err := rootActionWithDispatcher(ctx, rootcontrol.Request{Method: "getInterfaces"}, func(workerCtx context.Context, _ Method, _ any, _ ActionResult) {
+			close(started)
+			<-workerCtx.Done()
+			close(finished)
+		})
+		returned <- actionResult{err: err}
+	}()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("action worker was not started")
+	}
+	cancel()
+	select {
+	case result := <-returned:
+		if result.err == nil || !strings.Contains(result.err.Error(), "timeout") {
+			t.Fatalf("root action error = %v, want timeout", result.err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("root action did not return after cancellation")
+	}
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("action worker did not observe request cancellation")
+	}
+}
+
+func TestRootActionDoesNotDispatchCanceledRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	dispatched := make(chan struct{}, 1)
+	_, err := rootActionWithDispatcher(ctx, rootcontrol.Request{Method: "getInterfaces"}, func(context.Context, Method, any, ActionResult) {
+		dispatched <- struct{}{}
+	})
+	if err == nil || !strings.Contains(err.Error(), "timeout") {
+		t.Fatalf("root action error = %v, want timeout", err)
+	}
+	select {
+	case <-dispatched:
+		t.Fatal("canceled request was dispatched")
+	default:
+	}
+}
+
+func TestRootActionTimeoutStopsDnsActionWorker(t *testing.T) {
+	packet, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := make(chan struct{}, 1)
+	release := make(chan struct{})
+	server := &D.Server{PacketConn: packet, Handler: D.HandlerFunc(func(writer D.ResponseWriter, request *D.Msg) {
+		select {
+		case seen <- struct{}{}:
+		default:
+		}
+		<-release
+		response := new(D.Msg)
+		response.SetReply(request)
+		_ = writer.WriteMsg(response)
+	})}
+	go func() { _ = server.ActivateAndServe() }()
+	defer func() {
+		close(release)
+		_ = server.Shutdown()
+	}()
+
+	params, _ := json.Marshal(map[string]string{
+		"domain": "timeout.example.test", "type": "A", "mode": "custom",
+		"server": "udp://" + packet.LocalAddr().String(),
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	actionFinished := make(chan struct{})
+	returned := make(chan error, 1)
+	go func() {
+		_, err := rootActionWithDispatcher(ctx, rootcontrol.Request{Method: "dnsQuery", Data: rootTestString(string(params))}, func(workerCtx context.Context, method Method, data any, reply ActionResult) {
+			rootDispatchAction(workerCtx, method, data, reply)
+			close(actionFinished)
+		})
+		returned <- err
+	}()
+	select {
+	case <-seen:
+	case <-time.After(2 * time.Second):
+		t.Fatal("DNS action did not reach local fixture")
+	}
+	select {
+	case err := <-returned:
+		if err == nil || !strings.Contains(err.Error(), "timeout") {
+			t.Fatalf("root action error = %v, want timeout", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("root action did not time out")
+	}
+	select {
+	case <-actionFinished:
+	case <-time.After(time.Second):
+		t.Fatal("DNS action worker continued after request timeout")
+	}
+}
+
 func TestRootPresentationCapabilities(t *testing.T) {
 	capabilities := rootCapabilities()
 	for _, method := range []string{"startSpeedTest", "probeSpeedTest", "getSpeedTestServers", "cancelSpeedTest", "startStunTest", "cancelStunTest", "routeTrace", "dnsQuery", "getCountryCode", "startLocalPing", "cancelLocalPing", "startIperfServer", "stopIperfServer", "startIperfClient", "cancelIperfClient", "testNode", "getTrafficStats", "clearTrafficStats", "getRequests", "startTrackRequests", "stopTrackRequests", "clearRequests", "updateGeoData", "updateExternalProvider", "sideLoadExternalProvider", "parseExternalProviderContent", "forceGc", "getMemory", "startToolProxy", "stopToolProxy", "getInterfaces"} {

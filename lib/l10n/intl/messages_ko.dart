@@ -1909,6 +1909,15 @@ class MessageLookup extends MessageLookupByLibrary {
     "rightClickBehavior": MessageLookupByLibrary.simpleMessage("우클릭"),
     "ring": MessageLookupByLibrary.simpleMessage("링"),
     "ripple": MessageLookupByLibrary.simpleMessage("물결 리플"),
+    "rootStatusDisconnected": MessageLookupByLibrary.simpleMessage(
+      "Root · 연결되지 않음",
+    ),
+    "rootStatusExplicit": MessageLookupByLibrary.simpleMessage("Root · 수동 프록시"),
+    "rootStatusInactive": MessageLookupByLibrary.simpleMessage(
+      "Root · 트래픽을 가로채지 않음",
+    ),
+    "rootStatusTproxy": MessageLookupByLibrary.simpleMessage("Root · 투명 프록시"),
+    "rootStatusTun": MessageLookupByLibrary.simpleMessage("Root TUN"),
     "rotatingCircle": MessageLookupByLibrary.simpleMessage("단일 회전"),
     "rotatingPlain": MessageLookupByLibrary.simpleMessage("로테이팅 플레인"),
     "routeAddCount": m75,

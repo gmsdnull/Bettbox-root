@@ -320,9 +320,16 @@ func runTraceroute(ctx context.Context, session int, params TracerouteParams, no
 }
 
 func HandleStartTraceroute(paramsString string) string {
+	return HandleStartTracerouteContext(context.Background(), paramsString)
+}
+
+func HandleStartTracerouteContext(parent context.Context, paramsString string) string {
 	params := TracerouteParams{}
 	_ = json.Unmarshal([]byte(paramsString), &params)
-	ctx, cancel := context.WithCancel(context.Background())
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	tracerouteLock.Lock()
 	if tracerouteCancel != nil {
 		tracerouteCancel()

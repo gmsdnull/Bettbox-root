@@ -78,14 +78,23 @@ REM which means  we need to do pub get and precompile
 if not exist "%PRECOMPILED%" (
     echo Running pub get in "%cd%"
     "%DART%" pub get --no-precompile
+    if !ERRORLEVEL! neq 0 exit /b !ERRORLEVEL!
     "%DART%" compile kernel bin/build_tool_runner.dart
+    if !ERRORLEVEL! neq 0 exit /b !ERRORLEVEL!
 )
 
 "%DART%" "%PRECOMPILED%" %*
+REM IF can overwrite ERRORLEVEL; preserve the build result before testing it.
+set "BUILD_TOOL_EXIT_CODE=%ERRORLEVEL%"
 
 REM 253 means invalid snapshot version.
-If %ERRORLEVEL% equ 253 (
+If %BUILD_TOOL_EXIT_CODE% equ 253 (
     "%DART%" pub get --no-precompile
+    if !ERRORLEVEL! neq 0 exit /b !ERRORLEVEL!
     "%DART%" compile kernel bin/build_tool_runner.dart
+    if !ERRORLEVEL! neq 0 exit /b !ERRORLEVEL!
     "%DART%" "%PRECOMPILED%" %*
+    set "BUILD_TOOL_EXIT_CODE=!ERRORLEVEL!"
 )
+
+exit /b %BUILD_TOOL_EXIT_CODE%

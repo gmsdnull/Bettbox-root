@@ -498,14 +498,22 @@ func testProxyDelay(ctx context.Context, name, testUrl string, timeout int64) De
 }
 
 func handleAsyncTestDelay(paramsString string, fn func(string)) {
+	handleAsyncTestDelayContext(context.Background(), paramsString, fn)
+}
+
+func handleAsyncTestDelayContext(parent context.Context, paramsString string, fn func(string)) {
 	mBatch.Go(paramsString, func() (bool, error) {
+		if parent != nil && parent.Err() != nil {
+			fn("")
+			return false, nil
+		}
 		var params = &TestDelayParams{}
 		if err := json.Unmarshal([]byte(paramsString), params); err != nil {
 			fn("")
 			return false, nil
 		}
 		testUrl := delayTestURL(params.TestUrl)
-		ctx, batch := startDelayBatch([]delayTarget{{Name: params.ProxyName, Url: testUrl}})
+		ctx, batch := startDelayBatchContext(parent, []delayTarget{{Name: params.ProxyName, Url: testUrl}})
 		delay := testProxyDelay(ctx, params.ProxyName, testUrl, params.Timeout)
 		finishDelayBatch(batch)
 		data, _ := json.Marshal(delay)

@@ -2364,6 +2364,19 @@ class MessageLookup extends MessageLookupByLibrary {
     "rightClickBehavior": MessageLookupByLibrary.simpleMessage("Действие ПКМ"),
     "ring": MessageLookupByLibrary.simpleMessage("Кольцо"),
     "ripple": MessageLookupByLibrary.simpleMessage("Рябь"),
+    "rootStatusDisconnected": MessageLookupByLibrary.simpleMessage(
+      "Root · не подключён",
+    ),
+    "rootStatusExplicit": MessageLookupByLibrary.simpleMessage(
+      "Root · ручной прокси",
+    ),
+    "rootStatusInactive": MessageLookupByLibrary.simpleMessage(
+      "Root · трафик не перехватывается",
+    ),
+    "rootStatusTproxy": MessageLookupByLibrary.simpleMessage(
+      "Root · прозрачный прокси",
+    ),
+    "rootStatusTun": MessageLookupByLibrary.simpleMessage("Root TUN"),
     "rotatingCircle": MessageLookupByLibrary.simpleMessage("Вращающийся круг"),
     "rotatingPlain": MessageLookupByLibrary.simpleMessage(
       "Вращающаяся плоскость",

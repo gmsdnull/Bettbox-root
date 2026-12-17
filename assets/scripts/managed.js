@@ -28,6 +28,10 @@ const ruleOptionsEnable = {
   'Crypto': true,
   'AdBlock': true,
 
+  '拦截追踪与遥测': true,
+  '保护局域网短主机名': true,
+  '拦截应用HTTPDNS': false,
+  '拦截常见STUN端口': false,
   '极简国内外分流模式': false,
   '生成地区自动选择组': false,
   '隐藏地区手动选择组': false,
@@ -47,10 +51,14 @@ const directTestUrl = 'http://wifi.vivo.com.cn/blank.html';
 // 用于解析国内与直连域名以及节点自身的域名，默认加密
 const chinaDNS = ['https://223.5.5.5/dns-query#DIRECT', 'https://doh.pub/dns-query#DIRECT'];
 // 指定策略组查询，未命中分流规则的域名经默认代理兜底
-const policyDNS = (group) => [`https://1.1.1.1/dns-query#${group}`, `https://8.8.8.8/dns-query#${group}`];
+const policyDNS = (group) => [
+  `https://1.1.1.1/dns-query#${encodeURIComponent(group)}`,
+  `https://8.8.8.8/dns-query#${encodeURIComponent(group)}`,
+];
 const groupDNS = (servers, group) => servers.map((server) => server.replace(/#.*$/, `#${encodeURIComponent(group)}`));
-// 用于解析其他的 DNS 服务器域名，支持纯IP，无故勿动
-const defaultDNS = ['223.6.6.6#DIRECT', '119.29.29.29#DIRECT'];
+// 使用 IP-host DoH 引导解析，避免解析 DNS 上游主机名时回退到明文 UDP 53。
+// 直连只代表不经过代理链路，DNS 服务商仍能看到查询内容。
+const defaultDNS = ['https://223.5.5.5/dns-query#DIRECT', 'https://120.53.53.53/dns-query#DIRECT'];
 
 // 可选 NTP 时间同步服务器
 const ntpServer = 'ntp.aliyun.com';
@@ -68,8 +76,8 @@ const prefixRules = [
   'RULE-SET,private_ip,DIRECT,no-resolve',
 ];
 
-const directRules = [
-  'RULE-SET,geolocation-cn,直连',
+// 明确的国内 CDN / 下载例外优先；宽泛的国内域名分类放在服务分流之后。
+const specificDirectRules = [
   'RULE-SET,microsoft_cn,直连',
   'RULE-SET,games_cn,直连',
   'RULE-SET,games_download_cn,直连',
@@ -78,6 +86,8 @@ const directRules = [
   'RULE-SET,synology,直连',
   // 'RULE-SET,google_cn,直连',
 ];
+const fallbackDirectRules = ['RULE-SET,geolocation-cn,直连'];
+const directRules = [...specificDirectRules, ...fallbackDirectRules];
 const cnIpRules = ['RULE-SET,cn_ip,直连', 'RULE-SET,private_ip,DIRECT'];
 
 const excludeFilter =
@@ -259,6 +269,8 @@ const baseRuleProviders = {
   douyin: geosite('douyin'),
 };
 
+const httpDnsGuard = geosite('category-httpdns-cn', 'httpdns_guard');
+
 const groupBaseOption = {
   url: proxyTestUrl,
   'max-failed-times': 3,
@@ -309,7 +321,8 @@ const createService = (name, set, { file = set, ip, icon = name, ...options } = 
   },
   icon: `${iconBaseUrl}common/${icon}.svg`,
   rules: [`RULE-SET,${set},${name}`],
-  ...(!options.direct && !options.reject && { dns: [[set, policyDNS(name)]] }),
+  // direct 表示策略组允许选择直连，并非固定直连；DNS 也必须跟随该组。
+  ...(!options.reject && { dns: [[set, options.direct ? groupDNS(chinaDNS, name) : policyDNS(name)]] }),
   ...(ip && { ipRules: [`RULE-SET,${ip}_ip,${name}`] }),
 });
 
@@ -592,12 +605,20 @@ function buildRegionGroups(filteredProxies) {
 /**
  * 构建用户自定义分流策略组与规则集
  */
-function buildCustomServices(reservedNames) {
+function buildCustomServices(reservedNames, activeServices) {
   if (!customRoutes.length) return [];
 
-  const knownProviders = { ...baseRuleProviders };
-  for (const svc of serviceConfigs) Object.assign(knownProviders, svc.providers || {});
-  const providerByUrl = new Map(Object.entries(knownProviders).map(([name, provider]) => [provider.url, name]));
+  const knownProviders = {
+    ...baseRuleProviders,
+    ...(ruleOptionsEnable.拦截应用HTTPDNS && { httpdns_guard: httpDnsGuard }),
+  };
+  for (const svc of activeServices) {
+    if (ruleOptionsEnable[svc.name]) Object.assign(knownProviders, svc.providers || {});
+  }
+  const providerIdentity = (type, location, behavior, format) => JSON.stringify([type, location, behavior, format]);
+  const providerBySource = new Map(Object.entries(knownProviders).map(([name, provider]) => [
+    providerIdentity(provider.type, provider.url || provider.path, provider.behavior, provider.format), name,
+  ]));
   const services = [];
 
   for (const route of customRoutes) {
@@ -617,7 +638,8 @@ function buildCustomServices(reservedNames) {
       const url = local ? set.path : bundled ? `${ruleSetBaseUrl}${kind}/${set.tag}.mrs` : set.url;
       const format = !bundled && ['yaml', 'text'].includes(set.format) ? set.format : 'mrs';
       const ext = format === 'text' ? 'list' : format;
-      let providerName = providerByUrl.get(url);
+      const identity = providerIdentity(local ? 'file' : 'http', url, ipcidr ? 'ipcidr' : 'domain', format);
+      let providerName = providerBySource.get(identity);
       if (!providerName) {
         providerName = ipcidr ? `${set.tag}_ip` : set.tag;
         while (knownProviders[providerName]) providerName = `${providerName}_`;
@@ -625,14 +647,16 @@ function buildCustomServices(reservedNames) {
           ...(ipcidr ? ruleProviderCommonIpcidr : ruleProviderCommonDomain),
           ...(local ? { type: 'file' } : { url }),
           format,
-          path: local ? set.path : `./ruleset/${kind}/${set.tag}.${ext}`,
+          path: local ? set.path : `./ruleset/${kind}/${providerName}.${ext}`,
           ...(bundled && { 'path-in-bundle': `geo/${kind}/${set.tag}.mrs` }),
         };
-        providerByUrl.set(url, providerName);
+        providerBySource.set(identity, providerName);
       }
       providers[providerName] = knownProviders[providerName];
       (ipcidr ? ipRules : rules).push(`RULE-SET,${providerName},${route.name}`);
-      if (set.cn === true && !/[&=]/.test(route.name)) dns.push([providerName, groupDNS(chinaDNS, route.name)]);
+      if (!ipcidr && route.target !== 'REJECT') {
+        dns.push([providerName, set.cn === true ? groupDNS(chinaDNS, route.name) : policyDNS(route.name)]);
+      }
     }
     if (!rules.length && !ipRules.length) continue;
 
@@ -770,14 +794,21 @@ function buildFunctionalGroups(filteredProxies, generatedRegionGroups) {
   const priorityRules = [];
   const dnsPolicies = [];
   const finalRuleProviders = { ...baseRuleProviders };
+  // 在 main 调用时读取选项：宿主在脚本载入后才合并用户保存的 customOptions。
+  const activeServices = serviceConfigs.map((svc) => svc.name === 'AdBlock'
+    ? createService('AdBlock', ruleOptionsEnable.拦截追踪与遥测 ? 'category-ads-and-telemetry' : 'category-ads', {
+      reject: true, priority: true,
+    })
+    : svc);
 
   if (ruleOptionsEnable.极简国内外分流模式) {
     const autoSelectGroupEnabled = ruleOptionsEnable.自动选择;
-    const adBlockService = ruleOptionsEnable.AdBlock ? serviceConfigs.find((svc) => svc.priority) : null;
+    const adBlockService = ruleOptionsEnable.AdBlock ? activeServices.find((svc) => svc.priority) : null;
     if (adBlockService) {
       priorityRules.push(...adBlockService.rules);
       Object.assign(finalRuleProviders, adBlockService.providers);
     }
+    dnsPolicies.push(...directRules.flatMap((rule) => directDnsPolicies.get(rule) || []));
 
     const orderedGroups = [
       {
@@ -800,23 +831,24 @@ function buildFunctionalGroups(filteredProxies, generatedRegionGroups) {
   const groupNamesOfSelect = generatedRegionGroups.filter((g) => g.type === 'select').map((g) => g.name);
   const baseGroupNames = baseGroups.filter((g) => ruleOptionsEnable[g.name]).map((g) => g.name);
   const reservedNames = new Set([...builtInReservedNames, ...allProxiesNames]);
-  const builtinServices = serviceConfigs.filter((svc) => ruleOptionsEnable[svc.name]);
+  const builtinServices = activeServices.filter((svc) => ruleOptionsEnable[svc.name]);
   const anchorIndex = builtinServices.findIndex((svc) => svc.name === 'AdBlock');
   const orderedServices = sortByGroupOrder(
     builtinServices.toSpliced(
       anchorIndex < 0 ? builtinServices.length : anchorIndex,
       0,
-      ...buildCustomServices(reservedNames),
+      ...buildCustomServices(reservedNames, activeServices),
     ),
   );
 
   const priorityServices = sortRuleServices(orderedServices.filter((svc) => svc.priority || svc.reject));
-  const cnRouted = orderedServices.some((svc) => svc.direct && svc.dns?.length);
+  const directService = (rule) => ({ name: rule, direct: true, rules: [rule], dns: directDnsPolicies.get(rule) || [] });
   const domainServices = sortRuleServices([
-    ...directRules.map((rule) => ({ name: rule, direct: true, rules: [rule], dns: (cnRouted && directDnsPolicies.get(rule)) || [] })),
+    ...specificDirectRules.map(directService),
     ...orderedServices.filter((svc) => !svc.priority && !svc.reject),
+    ...fallbackDirectRules.map(directService),
   ]);
-  const ipServices = sortRuleServices([{ name: cnIpRules[0], ipRules: cnIpRules }, ...priorityServices, ...domainServices]);
+  const ipServices = sortRuleServices([...priorityServices, ...domainServices, { name: cnIpRules[0], ipRules: cnIpRules }]);
 
   priorityRules.push(...priorityServices.flatMap((svc) => svc.rules || []));
   const functionalRules = domainServices.flatMap((svc) => svc.rules || []);
@@ -867,7 +899,8 @@ function buildFunctionalGroups(filteredProxies, generatedRegionGroups) {
   return { orderedGroups, functionalRules, functionalIpRules, priorityRules, dnsPolicies, finalRuleProviders };
 }
 
-const douyinDNS = ['180.184.1.1#DIRECT', '180.184.2.2#DIRECT'];
+// 抖音域名也使用已配置的加密直连 DoH，避免专用裸 IP 上的明文 UDP 53。
+const douyinDNS = chinaDNS;
 
 const snifferConfig = {
   enable: true,
@@ -923,10 +956,15 @@ function buildDnsAndHostsConfig(config, dnsPolicies) {
   const nodeDns = config['x-node-dns'] || {};
   const proxyServerPolicy = nodeDns['proxy-server-nameserver-policy'] || {};
 
-  const nameserverPolicy = { '*': 'system', 'rule-set:private': 'system', 'rule-set:douyin': undefined };
+  // '*' 只匹配单标签名称。默认在内核返回 NXDOMAIN，不向公网发送设备短名。
+  const nameserverPolicy = {
+    '*': ruleOptionsEnable.保护局域网短主机名 ? 'rcode://name_error' : 'system',
+    'rule-set:private': 'system',
+  };
+  if (ruleOptionsEnable.拦截应用HTTPDNS) nameserverPolicy['rule-set:httpdns_guard'] = 'rcode://name_error';
   for (const [provider, servers] of dnsPolicies) nameserverPolicy[`rule-set:${provider}`] ??= servers;
   nameserverPolicy['rule-set:douyin'] ??= douyinDNS;
-  nameserverPolicy[`rule-set:${['cn', ...directDnsRuleProviders].join(',')}`] = chinaDNS;
+  nameserverPolicy['rule-set:cn'] ??= chinaDNS;
 
   const dns = {
     enable: true,
@@ -939,6 +977,7 @@ function buildDnsAndHostsConfig(config, dnsPolicies) {
       'rule-set:cn',
       ...directDnsRuleProviders.map((provider) => `rule-set:${provider}`),
       'rule-set:private',
+      ...(ruleOptionsEnable.拦截应用HTTPDNS ? ['rule-set:httpdns_guard'] : []),
       'rule-set:fakeip_filter',
       'rule-set:connectcheck',
       ...(minimalModeEnabled ? [] : ruleOptionsEnable.FCM ? ['rule-set:googlefcm'] : []),
@@ -968,6 +1007,18 @@ function main(config) {
   const { orderedGroups, functionalRules, functionalIpRules, priorityRules, dnsPolicies, finalRuleProviders } =
     buildFunctionalGroups(filteredProxies, generatedRegionGroups);
   const { dns, hosts } = buildDnsAndHostsConfig(config, dnsPolicies);
+  const privacyRules = [];
+  if (ruleOptionsEnable.拦截常见STUN端口) {
+    // 仅限制常见 STUN / TURN 端口；任意端口、TURN-over-443 和 LAN 不在此保证范围。
+    privacyRules.push(
+      'AND,((NETWORK,UDP),(DST-PORT,3478/5349/19302-19309)),REJECT',
+      'AND,((NETWORK,TCP),(DST-PORT,3478/5349)),REJECT',
+    );
+  }
+  if (ruleOptionsEnable.拦截应用HTTPDNS) {
+    finalRuleProviders.httpdns_guard = httpDnsGuard;
+    privacyRules.push('RULE-SET,httpdns_guard,REJECT');
+  }
 
   return {
     dns,
@@ -989,12 +1040,12 @@ function main(config) {
     'rule-providers': finalRuleProviders,
     rules: [
       ...prefixRules,
+      ...privacyRules,
       ...priorityRules,
       ...functionalRules,
       'RULE-SET,geolocation-!cn,默认代理',
       ...functionalIpRules,
       'MATCH,默认代理',
-      'NETWORK,UDP,REJECT',
     ],
   };
 }

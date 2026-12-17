@@ -274,9 +274,16 @@ class ApplicationState extends ConsumerState<Application>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (system.isAndroid) {
-      androidBackend.setForeground(
-        state == AppLifecycleState.resumed && !globalState.isExiting,
-      );
+      if (globalState.isExiting) {
+        androidBackend.setForeground(false);
+      } else if (state == AppLifecycleState.resumed ||
+          state == AppLifecycleState.inactive) {
+        // Android uses inactive when the activity loses focus but remains
+        // visible, such as Recents, split screen, and floating windows.
+        androidBackend.setForeground(true);
+      } else {
+        androidBackend.suspend();
+      }
     }
     _syncAutoUpdateTasks();
   }

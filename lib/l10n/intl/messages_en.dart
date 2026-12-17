@@ -2300,6 +2300,19 @@ class MessageLookup extends MessageLookupByLibrary {
     "rightClickBehavior": MessageLookupByLibrary.simpleMessage("Right Click"),
     "ring": MessageLookupByLibrary.simpleMessage("Ring"),
     "ripple": MessageLookupByLibrary.simpleMessage("Ripple"),
+    "rootStatusDisconnected": MessageLookupByLibrary.simpleMessage(
+      "Root · Not connected",
+    ),
+    "rootStatusExplicit": MessageLookupByLibrary.simpleMessage(
+      "Root · Manual proxy",
+    ),
+    "rootStatusInactive": MessageLookupByLibrary.simpleMessage(
+      "Root · Not intercepting",
+    ),
+    "rootStatusTproxy": MessageLookupByLibrary.simpleMessage(
+      "Root · Transparent proxy",
+    ),
+    "rootStatusTun": MessageLookupByLibrary.simpleMessage("Root TUN"),
     "rotatingCircle": MessageLookupByLibrary.simpleMessage("Rotating Circle"),
     "rotatingPlain": MessageLookupByLibrary.simpleMessage("Rotating Plain"),
     "routeAddCount": m75,

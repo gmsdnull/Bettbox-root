@@ -433,9 +433,16 @@ collect:
 }
 
 func HandleStartLocalPing(paramsString string) string {
+	return HandleStartLocalPingContext(context.Background(), paramsString)
+}
+
+func HandleStartLocalPingContext(parent context.Context, paramsString string) string {
 	params := LocalPingParams{}
 	_ = json.Unmarshal([]byte(paramsString), &params)
-	ctx, cancel := context.WithCancel(context.Background())
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	localPingLock.Lock()
 	if localPingCancel != nil {
 		localPingCancel()
